@@ -909,6 +909,30 @@ model BotAuditLog {
   @@map("bot_audit_logs")
 }
 
+// Fase 1 W1 (30 Nov 2026, patch v2.9.4) — idempotency untuk tulis API bot.
+// Satu baris per (kunci, endpoint): kunci dari header Idempotency-Key
+// (bot mengirim ID draf pending), requestHash = SHA-256 body (JSON kunci
+// terurut, lihat src/lib/bot-idempotency.ts), responseJson = snapshot
+// `data` respons sukses (status di kolom status). Snapshot HANYA ditulis
+// sesudah handler sukses; tanpa snapshot, retry boleh jalan lagi.
+// Respons bot tidak pernah berisi buyPrice / password / token, jadi
+// snapshot aman disimpan di sini. Satu kunci tidak berlaku lintas
+// endpoint (@@unique([key, endpoint])).
+model IdempotencyKey {
+  key          String
+  endpoint     String
+  requestHash  String
+  status       Int?
+  responseJson Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([key, endpoint])
+  @@index([createdAt])
+
+  @@map("bot_idempotency_keys")
+}
+
 // ==================== PAGE ACCESS MATRIX ====================
 model PageAccess {
   id        String   @id @default(cuid())

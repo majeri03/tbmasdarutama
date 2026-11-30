@@ -48,6 +48,9 @@ function asNumber(value: unknown): number | null {
  * dikembalikan di respons.
  * Aturan mengikuti skema web (product.schema.ts): harga positif,
  * sellPrice >= buyPrice, satuan utama conversionValue harus 1.
+ * W3 (v2.9.4): sellPrice < buyPrice ("JUAL RUGI") diizinkan HANYA bila
+ * body membawa confirmLossSale: true DAN pengirim Level 1; dicatat di
+ * audit log ("JUAL RUGI" + selisih per satuan).
  * Bila isPrimary=true, semua satuan lain produk ini dijadikan non-primary
  * dulu (di dalam transaksi yang sama).
  * Satuan yang sama untuk produk yang sama ditolak sopan (unique
@@ -92,7 +95,15 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const buyPrice = asNumber(body.buyPrice);
     if (buyPrice === null || buyPrice <= 0)
       return botErr("Harga beli harus angka positif.", 400);
-    if (sellPrice < buyPrice)
+    // W3 (v2.9.4) — jual rugi (sellPrice < buyPrice) tetap ditolak
+    // default; diizinkan HANYA bila body membawa confirmLossSale: true
+    // DAN pengirim Level 1 (route ini Level 1 saja; cek level tetap
+    // ditulis eksplisit). Kejadian dicatat di audit log ("JUAL RUGI"
+    // + selisih per satuan, lihat auditSafe di bawah).
+    const isLossSale = sellPrice < buyPrice;
+    const confirmLossSale =
+      body.confirmLossSale === true && auth.level === 1;
+    if (isLossSale && !confirmLossSale)
       return botErr(
         "Harga jual harus lebih besar atau sama dengan harga beli.",
         400
@@ -156,6 +167,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
         conversionValue,
         sellPrice,
         isPrimary,
+        ...(isLossSale
+          ? {
+              lossSaleNote: "JUAL RUGI",
+              lossPerUnit: buyPrice - sellPrice,
+            }
+          : {}),
       },
       success: true,
     });

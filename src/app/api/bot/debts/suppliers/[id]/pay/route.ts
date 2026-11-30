@@ -11,6 +11,12 @@ import {
 } from "@/lib/bot-auth";
 import { withUniqueRetry } from "@/lib/utils/stock-units";
 import { DebtStatus, PaymentMethod } from "@prisma/client";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -114,6 +120,22 @@ export async function POST(request: NextRequest, context: RouteContext) {
     } catch {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
+
+    // W1 (v2.9.4) — idempotency, lihat src/lib/bot-idempotency.ts.
+    const idemKey = getIdempotencyKey(request);
+    const idem = idemKey
+      ? await checkIdempotency(
+          idemKey,
+          "/api/bot/debts/suppliers/[id]/pay",
+          body
+        )
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
 
     const amount = asNumber(body.amount);
     if (amount === null || amount <= 0)
@@ -290,7 +312,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       success: true,
     });
 
-    return botOk({
+    const responseData = {
       payment: {
         id: result.payment.id,
         paymentNumber: result.payment.paymentNumber,
@@ -307,7 +329,20 @@ export async function POST(request: NextRequest, context: RouteContext) {
         remainingDebt: toNum(result.debt.remainingDebt),
         status: result.debt.status,
       },
-    });
+    };
+
+    // W1 (v2.9.4) — simpan snapshot respons sukses untuk replay retry.
+    if (idemKey) {
+      await saveIdempotency(
+        idemKey,
+        "/api/bot/debts/suppliers/[id]/pay",
+        body,
+        200,
+        responseData
+      );
+    }
+
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_DEBTS_SUPPLIERS_PAY_POST_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);

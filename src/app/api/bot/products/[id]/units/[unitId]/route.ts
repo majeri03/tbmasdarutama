@@ -85,6 +85,10 @@ async function findProductUnit(productId: string, unitId: string) {
  * buyPrice boleh dikirim tapi TIDAK PERNAH dikembalikan di respons.
  * Aturan mengikuti skema web: sellPrice >= buyPrice, satuan utama
  * conversionValue harus 1, produk harus punya tepat 1 satuan utama.
+ * W3 (v2.9.4): sellPrice < buyPrice ("JUAL RUGI") TETAP ditolak default;
+ * diizinkan HANYA bila body membawa confirmLossSale: true DAN level
+ * pengirim = 1, dan kejadian itu dicatat di audit log ("JUAL RUGI" +
+ * selisih per satuan).
  */
 export async function PUT(request: NextRequest, context: RouteContext) {
   try {
@@ -171,14 +175,25 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     const effConversion = data.conversionValue ?? existing.conversionValue;
     const effPrimary = data.isPrimary ?? existing.isPrimary;
 
-    // toNum() mengembalikan number | null; di skema, sellPrice/buyPrice
-    // satuan yang sudah ada tidak pernah null — guard ini hanya untuk
-    // memuaskan strict null check tsc, tanpa mengubah perilaku validasi.
-    if (effSell !== null && effBuy !== null && effSell < effBuy)
+    // W3 (v2.9.4) — jual rugi (sellPrice < buyPrice) tetap ditolak
+    // default. Pengecualian HANYA bila bot mengirim flag eksplisit
+    // confirmLossSale: true DAN pengirim Level 1 (route ini sudah
+    // Level 1 saja via requireBotWrite, cek level tetap ditulis
+    // eksplisit supaya aturannya tidak hilang kalau allowed berubah).
+    const isLossSale = effSell !== null && effBuy !== null && effSell < effBuy;
+    const confirmLossSale =
+      body.confirmLossSale === true && auth.level === 1;
+    if (isLossSale && !confirmLossSale)
       return botErr(
         "Harga jual harus lebih besar atau sama dengan harga beli.",
         400
       );
+    if (isLossSale && effSell !== null && effBuy !== null) {
+      // Dicatat di audit log (lihat auditSafe di bawah): "JUAL RUGI"
+      // + selisih per satuan, supaya promo/jual rugi bisa ditelusuri.
+      after.lossSaleNote = "JUAL RUGI";
+      after.lossPerUnit = effBuy - effSell;
+    }
     if (effPrimary && effConversion !== 1)
       return botErr("Satuan utama harus memiliki nilai konversi 1.", 400);
 

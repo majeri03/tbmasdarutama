@@ -391,21 +391,22 @@ export function serializeBotData<T>(value: T): unknown {
 // ---------------------------------------------------------------------------
 
 /**
- * Cari User SUPER_ADMIN pertama (orderBy createdAt asc) dan kembalikan
- * id-nya. Dipakai WS-C/WS-D untuk field `createdById` yang wajib di
- * StockMovement / DeliveryOrder, karena bot tidak punya user id
+ * Cari User SUPER_ADMIN AKTIF pertama (orderBy createdAt asc) dan
+ * kembalikan id-nya. Dipakai WS-C/WS-D untuk field `createdById` yang
+ * wajib di StockMovement / DeliveryOrder, karena bot tidak punya user id
  * (bot auth pakai kunci API, bukan login user).
  *
- * Kalau tidak ada -> null (route yang memanggil harus balas 500
- * generik — jangan lanjutkan tulis tanpa createdById yang valid).
- * Filter isActive sengaja TIDAK dipakai di sini (sesuai spesifikasi
- * WS-A); kalau koordinator memutuskan hanya SUPER_ADMIN aktif yang
- * boleh jadi actor, tambahkan `isActive: true` di where.
+ * W4 (v2.9.4): filter `isActive: true` — SUPER_ADMIN yang sudah
+ * dinonaktifkan tidak boleh lagi jadi actor tulis bot. Kalau tidak ada
+ * SUPER_ADMIN aktif sama sekali -> null (route yang memanggil harus
+ * balas 500 generik — jangan lanjutkan tulis tanpa createdById yang
+ * valid). Sebelum W4, filter ini sengaja tidak dipakai (keputusan
+ * terbuka WS-A); keputusan Fase 1: hanya SUPER_ADMIN aktif.
  */
 export async function getBotActorUserId(): Promise<string | null> {
   try {
     const admin = await prisma.user.findFirst({
-      where: { role: "SUPER_ADMIN" },
+      where: { role: "SUPER_ADMIN", isActive: true },
       orderBy: { createdAt: "asc" },
       select: { id: true },
     });

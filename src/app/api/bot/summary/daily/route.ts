@@ -61,6 +61,16 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // W2 (v2.9.4) — ringkasan harian adalah laporan toko: hanya Level 1
+    // & 2. Level 3 (baca saja) -> 403. Harga/stok (GET products, stock)
+    // tetap terbuka untuk semua level — hanya endpoint ini yang dikunci.
+    if (auth.level === 3) {
+      return botErr(
+        "Maaf, level akun ini tidak diizinkan melihat ringkasan harian.",
+        403
+      );
+    }
+
     const now = new Date();
     const dayStart = startOfWitaDay(now);
     const dayEnd = endOfWitaDay(now);

@@ -30,6 +30,16 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // W2 (v2.9.4) — daftar piutang pelanggan adalah data sensitif toko:
+    // hanya Level 1 & 2. Level 3 (baca saja) -> 403. Harga/stok (GET
+    // products, stock) tetap terbuka untuk semua level.
+    if (auth.level === 3) {
+      return botErr(
+        "Maaf, level akun ini tidak diizinkan melihat daftar piutang pelanggan.",
+        403
+      );
+    }
+
     const { searchParams } = new URL(request.url);
     const { page, limit } = parseBotPagination(searchParams);
     const search = searchParams.get("search")?.trim() || undefined;

@@ -17,6 +17,12 @@ import {
   primaryQuantityOrThrow,
 } from "@/lib/utils/stock-units";
 import { DeliveryStatus, Prisma } from "@prisma/client";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
 
 function botAuthFail(status: 401 | 403 | 429) {
   if (status === 403)
@@ -267,6 +273,18 @@ export async function POST(request: NextRequest) {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
 
+    // W1 (v2.9.4) — idempotency, lihat src/lib/bot-idempotency.ts.
+    const idemKey = getIdempotencyKey(request);
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/delivery-orders", body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+
     const saleId =
       typeof body.saleId === "string" ? body.saleId.trim() : "";
     if (!saleId)
@@ -504,29 +522,40 @@ export async function POST(request: NextRequest) {
       success: true,
     });
 
-    return botOk(
-      serializeBotData({
-        id: created.id,
-        doNumber: created.doNumber,
-        customer: created.customer,
-        sale: created.sale,
-        deliveryDate: created.deliveryDate,
-        driver: created.driver,
-        vehicle: created.vehicle,
-        status: created.status,
-        receivedBy: created.receivedBy,
-        receivedDate: created.receivedDate,
-        notes: created.notes,
-        createdAt: created.createdAt,
-        items: created.deliveryItems.map((item) => ({
-          id: item.id,
-          product: item.product,
-          unit: item.unit,
-          quantity: toNum(item.quantity),
-          notes: item.notes,
-        })),
-      })
-    );
+    const responseData = serializeBotData({
+      id: created.id,
+      doNumber: created.doNumber,
+      customer: created.customer,
+      sale: created.sale,
+      deliveryDate: created.deliveryDate,
+      driver: created.driver,
+      vehicle: created.vehicle,
+      status: created.status,
+      receivedBy: created.receivedBy,
+      receivedDate: created.receivedDate,
+      notes: created.notes,
+      createdAt: created.createdAt,
+      items: created.deliveryItems.map((item) => ({
+        id: item.id,
+        product: item.product,
+        unit: item.unit,
+        quantity: toNum(item.quantity),
+        notes: item.notes,
+      })),
+    });
+
+    // W1 (v2.9.4) — simpan snapshot respons sukses untuk replay retry.
+    if (idemKey) {
+      await saveIdempotency(
+        idemKey,
+        "/api/bot/delivery-orders",
+        body,
+        200,
+        responseData
+      );
+    }
+
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_DELIVERY_ORDERS_POST_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);

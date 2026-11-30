@@ -210,6 +210,9 @@ export async function GET(request: NextRequest) {
  * tapi TIDAK PERNAH dikembalikan di respons.
  * Aturan harga mengikuti skema web (createProductSchema): harga positif dan
  * sellPrice >= buyPrice; satuan utama conversionValue harus 1.
+ * W3 (v2.9.4): sellPrice < buyPrice ("JUAL RUGI") diizinkan HANYA bila
+ * body membawa confirmLossSale: true DAN pengirim Level 1; dicatat di
+ * audit log ("JUAL RUGI" + selisih per satuan).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -262,7 +265,15 @@ export async function POST(request: NextRequest) {
     const buyPrice = asNumber(body.buyPrice);
     if (buyPrice === null || buyPrice <= 0)
       return botErr("Harga beli harus angka positif.", 400);
-    if (sellPrice < buyPrice)
+    // W3 (v2.9.4) — jual rugi (sellPrice < buyPrice) tetap ditolak
+    // default; diizinkan HANYA bila body membawa confirmLossSale: true
+    // DAN pengirim Level 1 (route ini Level 1 saja; cek level tetap
+    // ditulis eksplisit). Kejadian dicatat di audit log ("JUAL RUGI"
+    // + selisih per satuan, lihat auditSafe di bawah).
+    const isLossSale = sellPrice < buyPrice;
+    const confirmLossSale =
+      body.confirmLossSale === true && auth.level === 1;
+    if (isLossSale && !confirmLossSale)
       return botErr(
         "Harga jual harus lebih besar atau sama dengan harga beli.",
         400
@@ -417,6 +428,12 @@ export async function POST(request: NextRequest) {
         name,
         sellPrice,
         currentStock,
+        ...(isLossSale
+          ? {
+              lossSaleNote: "JUAL RUGI",
+              lossPerUnit: buyPrice - sellPrice,
+            }
+          : {}),
       },
       success: true,
     });

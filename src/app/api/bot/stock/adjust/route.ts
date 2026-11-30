@@ -8,6 +8,12 @@ import {
   writeBotAudit,
   getBotActorUserId,
 } from "@/lib/bot-auth";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
 
 function botAuthFail(status: 401 | 403 | 429) {
   if (status === 403)
@@ -65,6 +71,18 @@ export async function POST(request: NextRequest) {
     } catch {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
+
+    // W1 (v2.9.4) — idempotency, lihat src/lib/bot-idempotency.ts.
+    const idemKey = getIdempotencyKey(request);
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/stock/adjust", body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
 
     const productId =
       typeof body.productId === "string" ? body.productId.trim() : "";
@@ -166,7 +184,7 @@ export async function POST(request: NextRequest) {
       success: true,
     });
 
-    return botOk({
+    const responseData = {
       productId: product.id,
       code: product.code,
       name: product.name,
@@ -175,7 +193,20 @@ export async function POST(request: NextRequest) {
       currentStock: result.newStock,
       movementId: result.movement.id,
       isNegative: result.newStock < 0,
-    });
+    };
+
+    // W1 (v2.9.4) — simpan snapshot respons sukses untuk replay retry.
+    if (idemKey) {
+      await saveIdempotency(
+        idemKey,
+        "/api/bot/stock/adjust",
+        body,
+        200,
+        responseData
+      );
+    }
+
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_STOCK_ADJUST_POST_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);

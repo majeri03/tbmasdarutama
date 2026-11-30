@@ -23,6 +23,12 @@ import {
   recordCashIn,
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
 
 // WS-D1 (28 Nov 2026) — penjualan untuk API bot Madama Agent.
 // Meniru logika web PERSIS (bukan karangan baru):
@@ -509,6 +515,20 @@ export async function POST(request: NextRequest) {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
 
+    // W1 (v2.9.4) — idempotency: retry dengan kunci + isi yang sama
+    // mengembalikan snapshot sukses tanpa menulis lagi; kunci yang
+    // sama dengan isi beda ditolak 409. Tanpa header -> lanjut normal.
+    const idemKey = getIdempotencyKey(request);
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/sales", body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+
     // --- Validasi bentuk body ---
     const itemsParsed = parseSaleItems(body.items);
     if (!itemsParsed.ok) return botErr(itemsParsed.error, 400);
@@ -803,7 +823,14 @@ export async function POST(request: NextRequest) {
       success: true,
     });
 
-    return botOk({ ...serializeSaleDetail(full), pointsEarned });
+    const responseData = { ...serializeSaleDetail(full), pointsEarned };
+
+    // W1 (v2.9.4) — simpan snapshot respons sukses untuk replay retry.
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/sales", body, 200, responseData);
+    }
+
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_SALES_POST_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);
