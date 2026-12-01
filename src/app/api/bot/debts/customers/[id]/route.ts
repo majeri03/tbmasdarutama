@@ -28,6 +28,23 @@ export async function GET(request: NextRequest, context: RouteContext) {
       );
     }
 
+    // R1 (v2.9.5) — detail piutang satu pelanggan adalah data sensitif
+    // toko: hanya Level 1 & 2, sama seperti daftarnya yang sudah dikunci
+    // di W2 (v2.9.4). Level 3 (baca saja) -> 403. Harga/stok tetap
+    // terbuka untuk semua level.
+    // Ditulis sebagai allowlist (bukan `=== 3`): di repo produksi tsc
+    // mempersempit tipe auth.level menjadi `1 | 2` di route ini, sehingga
+    // `=== 3` ditolak sebagai perbandingan yang mustahil — padahal level 3
+    // tetap bisa sampai ke sini saat runtime (requireBotRead menganggap
+    // header kosong/bukan-angka sebagai 3). Bentuk ini lolos tsc untuk
+    // kedua pengetikan (`1 | 2` maupun `1 | 2 | 3`) dan perilakunya sama.
+    if (auth.level !== 1 && auth.level !== 2) {
+      return botErr(
+        "Maaf, level akun ini tidak diizinkan melihat detail piutang pelanggan.",
+        403
+      );
+    }
+
     const { id } = await context.params;
 
     const debt = await prisma.customerDebt.findUnique({
