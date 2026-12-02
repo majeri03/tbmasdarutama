@@ -14,7 +14,6 @@ import {
 } from "@/lib/bot-auth";
 import {
   withUniqueRetry,
-  primaryQuantityOrThrow,
 } from "@/lib/utils/stock-units";
 import { DeliveryStatus, Prisma } from "@prisma/client";
 import {
@@ -256,10 +255,11 @@ type CreateItemInput = {
  *   R2; bukti kirim tetap diisi lewat web/APK).
  * Aturan web yang ditiru persis: validasi pasangan sopir-plat (WS-4),
  * satu sale hanya boleh punya satu DO, sale CANCELLED/RETURN ditolak,
- * cek kecukupan stok per produk dalam satuan utama (agregat), doNumber
- * DO/YYYYMM/NNNN dibuat server, status awal PENDING, createdById dari
- * getBotActorUserId(). Stok TIDAK dipotong saat DO dibuat (web baru
- * memotong saat status jadi DELIVERED — lihat PUT).
+ * doNumber DO/YYYYMM/NNNN dibuat server, status awal PENDING, createdById
+ * dari getBotActorUserId(). Stok TIDAK dipotong saat DO dibuat (web baru
+ * memotong saat status jadi DELIVERED — lihat PUT). Cek stok DILEWATI
+ * untuk DO terikat sale (patch v2.9.10): stok sudah dipotong saat
+ * penjualan dibuat, validasi di sini menghitung dobel.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -361,62 +361,15 @@ export async function POST(request: NextRequest) {
     const pairError = await validateDriverVehiclePair(driver, vehicle);
     if (pairError) return botErr(pairError, 400);
 
-    // 2. Validasi stok (FIX QA B-1, disalin dari createDeliveryOrder):
-    // konversi DIBAGI ke satuan utama, agregat per produk supaya 2 baris
-    // produk yang sama tidak lolos sendiri-sendiri.
-    {
-      const productIds = Array.from(new Set(items.map((i) => i.productId)));
-      const checkProducts = await prisma.product.findMany({
-        where: { id: { in: productIds } },
-        select: {
-          id: true,
-          name: true,
-          currentStock: true,
-          productUnits: { include: { unit: true } },
-        },
-      });
-      const needByProduct = new Map<string, number>();
-      for (const item of items) {
-        const product = checkProducts.find((p) => p.id === item.productId);
-        if (!product)
-          return botErr(`Produk tidak ditemukan: ${item.productId}`, 400);
-        const itemUnit = product.productUnits.find(
-          (pu) => pu.unitId === item.unitId
-        );
-        if (!itemUnit)
-          return botErr(
-            `Satuan tidak valid untuk produk: ${product.name}`,
-            400
-          );
-        let qtyPrimary: number;
-        try {
-          qtyPrimary = primaryQuantityOrThrow({
-            quantity: item.quantity,
-            conversionValue: Number(itemUnit.conversionValue),
-            productName: product.name,
-            unitName: itemUnit.unit?.name || "satuan",
-          });
-        } catch (e) {
-          return botErr(
-            e instanceof Error ? e.message : "Item tidak valid.",
-            400
-          );
-        }
-        needByProduct.set(
-          item.productId,
-          (needByProduct.get(item.productId) || 0) + qtyPrimary
-        );
-      }
-      for (const [productId, need] of needByProduct.entries()) {
-        const product = checkProducts.find((p) => p.id === productId)!;
-        if (Number(product.currentStock) < need) {
-          return botErr(
-            `Stok ${product.name} tidak cukup. Tersedia: ${product.currentStock} (satuan utama), Butuh: ${need}`,
-            400
-          );
-        }
-      }
-    }
+    // 2. Validasi stok DILEWATI untuk DO yang terikat sale (patch v2.9.10):
+    // stok sudah divalidasi + dipotong saat penjualan dibuat, dan
+    // pembuatan DO TIDAK memotong stok lagi (lihat transaksi di bawah dan
+    // PUT: stok baru dipotong saat status jadi DELIVERED bila belum
+    // dipotong). Validasi di sini menghitung dobel: DO untuk penjualan
+    // yang sudah jadi SELALU gagal bila stok habis termakan penjualan
+    // itu — bukti live 2 Des: Semen MERDEKA 6 sak terjual (stok 6 -> 0),
+    // DO ditolak "Tersedia: 0, Butuh: 6". Rute bot ini SELALU terikat
+    // saleId (wajib di atas), jadi tidak ada jalur tanpa sale di sini.
 
     // 3. Sale harus ada, belum batal/return, belum punya DO, dan
     // customerId diambil dari sale (bukan dari body).
