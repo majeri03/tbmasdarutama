@@ -21,6 +21,8 @@ import {
   generateDebtNumber,
   primaryQuantityOrThrow,
   reverseCashIn,
+  reverseSalePoints,
+  adjustSaleCashMovement,
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
 
@@ -711,6 +713,17 @@ export async function PUT(request: NextRequest, context: RouteContext) {
                 },
               });
             }
+
+            // FIX AUDIT (7 Des 2026, WEB-LOG-06): sesuaikan kas dengan
+            // total/metode baru (cermin updateSale web).
+            await adjustSaleCashMovement(tx, {
+              invoiceNumber: existing.invoiceNumber,
+              newCashInAmount:
+                newPaymentMethod === PaymentMethod.CREDIT
+                  ? effectivePaid - preservedPaid
+                  : totals.grandTotal,
+              userId: actorId,
+            });
           },
           { maxWait: 10000, timeout: 30000 }
         )
@@ -952,6 +965,14 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
           await reverseCashIn(tx, {
             invoiceNumber: sale.invoiceNumber,
             userId: actorId,
+          });
+
+          // FIX AUDIT (7 Des 2026, WEB-LOG-05): kembalikan poin
+          // loyalitas yang didapat dari penjualan ini (dijepit di 0).
+          await reverseSalePoints(tx, {
+            customerId: sale.customerId,
+            paymentMethod: sale.paymentMethod,
+            grandTotal: Number(sale.grandTotal),
           });
 
           // Surat Jalan ikut CANCELLED bila ada.

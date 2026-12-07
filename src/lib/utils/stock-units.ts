@@ -226,6 +226,140 @@ export async function decrementStockOrThrow(
   }
 }
 
+export type DeliveryReconciliationItem = {
+  productId: string;
+  unitId: string;
+  quantity: number;
+};
+
+/**
+ * FIX AUDIT (7 Des 2026, WEB-LOG-03) — rekonsiliasi item surat jalan
+ * dengan item penjualan, dalam satuan utama.
+ *
+ * Masalah lama: item DO tidak pernah dicocokkan ke item sale. DO yang
+ * itemnya beda/lebih banyak dari sale tetap bisa dibuat, dan saat
+ * DELIVERED potongan stok dilewati seluruhnya begitu sale punya satu
+ * movement OUT — selisih barang keluar gudang tanpa pengurangan stok.
+ *
+ * - aggregatePrimaryByProduct: agregasi qty-per-produk dalam satuan
+ *   utama (DIBAGI conversionValue, harus bulat — sama seperti checkout).
+ * - validateDeliveryItemsAgainstSale: tolak pembuatan DO bila ada produk
+ *   yang tidak ada di sale, atau qty-nya melebihi qty sale produk itu.
+ * - subtractSaleQuantities: kurangi kebutuhan stok DO dengan qty sale
+ *   (per produk, satuan utama); selisih <= 0 dihapus dari map, jadi
+ *   DELIVERED hanya memotong selisihnya. Dipakai HANYA bila sale sudah
+ *   memotong stok saat dibuat; bila sale belum memotong (mis. auto-sale
+ *   dari DO manual), potongan penuh DO tetap berlaku seperti dulu.
+ *
+ * `db` bisa `prisma` (validasi sebelum transaksi) atau `tx` (di dalam
+ * transaksi DELIVERED) — keduanya punya delegate yang sama.
+ */
+export async function aggregatePrimaryByProduct(
+  db: Prisma.TransactionClient | typeof prisma,
+  items: DeliveryReconciliationItem[]
+): Promise<Map<string, { qtyPrimary: number; name: string }>> {
+  const productIds = Array.from(new Set(items.map((i) => i.productId)));
+  const [units, products, unitNames] = await Promise.all([
+    db.productUnit.findMany({
+      where: { productId: { in: productIds } },
+      select: { productId: true, unitId: true, conversionValue: true },
+    }),
+    db.product.findMany({
+      where: { id: { in: productIds } },
+      select: { id: true, name: true },
+    }),
+    loadUnitNames(),
+  ]);
+  const conversionByKey = new Map<string, number>(
+    units.map((u: { productId: string; unitId: string; conversionValue: unknown }) => [
+      `${u.productId}-${u.unitId}`,
+      Number(u.conversionValue),
+    ])
+  );
+  const nameById = new Map<string, string>(
+    products.map((p: { id: string; name: string }) => [p.id, p.name])
+  );
+  const out = new Map<string, { qtyPrimary: number; name: string }>();
+  for (const item of items) {
+    const productName = nameById.get(item.productId) || "Produk";
+    const conversionValue = conversionByKey.get(
+      `${item.productId}-${item.unitId}`
+    );
+    if (conversionValue === undefined) {
+      throw new Error(
+        `Satuan untuk ${productName} tidak ditemukan di master.`
+      );
+    }
+    const qtyPrimary = primaryQuantityOrThrow({
+      quantity: item.quantity,
+      conversionValue,
+      productName,
+      unitName: unitNames.get(item.unitId) || "satuan",
+    });
+    const prev = out.get(item.productId);
+    out.set(item.productId, {
+      qtyPrimary: (prev?.qtyPrimary ?? 0) + qtyPrimary,
+      name: productName,
+    });
+  }
+  return out;
+}
+
+async function aggregateSalePrimaryByProduct(
+  db: Prisma.TransactionClient | typeof prisma,
+  saleId: string
+): Promise<Map<string, { qtyPrimary: number; name: string }>> {
+  const saleItems = await db.saleItem.findMany({
+    where: { saleId },
+    select: { productId: true, unitId: true, quantity: true },
+  });
+  return aggregatePrimaryByProduct(
+    db,
+    saleItems.map((s: { productId: string; unitId: string; quantity: unknown }) => ({
+      productId: s.productId,
+      unitId: s.unitId,
+      quantity: Number(s.quantity),
+    }))
+  );
+}
+
+export async function validateDeliveryItemsAgainstSale(
+  db: Prisma.TransactionClient | typeof prisma,
+  saleId: string,
+  items: DeliveryReconciliationItem[]
+): Promise<void> {
+  const [saleQty, doQty] = await Promise.all([
+    aggregateSalePrimaryByProduct(db, saleId),
+    aggregatePrimaryByProduct(db, items),
+  ]);
+  for (const [productId, need] of doQty.entries()) {
+    const sold = saleQty.get(productId);
+    if (!sold) {
+      throw new Error(
+        `Item surat jalan "${need.name}" tidak ada di penjualan ini. Surat jalan hanya boleh berisi barang yang ada di penjualan.`
+      );
+    }
+    if (need.qtyPrimary > sold.qtyPrimary) {
+      throw new Error(
+        `Jumlah "${need.name}" di surat jalan (${need.qtyPrimary} satuan utama) melebihi penjualan (${sold.qtyPrimary} satuan utama).`
+      );
+    }
+  }
+}
+
+export async function subtractSaleQuantities(
+  db: Prisma.TransactionClient | typeof prisma,
+  saleId: string,
+  needByProduct: Map<string, { qtyPrimary: number; name: string }>
+): Promise<void> {
+  const saleQty = await aggregateSalePrimaryByProduct(db, saleId);
+  for (const [productId, need] of needByProduct.entries()) {
+    const diff = need.qtyPrimary - (saleQty.get(productId)?.qtyPrimary ?? 0);
+    if (diff <= 0) needByProduct.delete(productId);
+    else need.qtyPrimary = diff;
+  }
+}
+
 /** Nomor hutang pelanggan (dipakai POS & penjualan manual; retry di luar menangani tabrakan). */
 export async function generateDebtNumber(tx: Prisma.TransactionClient): Promise<string> {
   const lastDebt = await tx.customerDebt.findFirst({
@@ -283,7 +417,143 @@ export async function recordCashIn(
   });
 }
 
-/** Balikkan kas masuk saat penjualan dibatalkan/dihapus (pasangan recordCashIn). */
+/**
+ * FIX AUDIT (7 Des 2026, WEB-LOG-01) — catat kas dari pembayaran utang.
+ * Dulu pembayaran piutang / utang supplier TIDAK PERNAH mencatat
+ * CashMovement, jadi buku kas tidak cocok dengan uang masuk/keluar.
+ * Dipanggil DI DALAM transaksi yang sama dengan pencatatan pembayaran,
+ * supaya kas & sisa utang selalu konsisten (gagal satu = gagal semua).
+ * - Piutang pelanggan -> type "IN", kategori "Pelunasan Piutang".
+ * - Utang supplier -> type "OUT", kategori "Pembayaran Utang Supplier".
+ * - Metode non-tunai (TRANSFER/QRIS/dll) TETAP dicatat, dengan kategori
+ *   yang dibedakan ("... (TRANSFER)") — bukan dilewati diam-diam.
+ * Deskripsi selalu menyebut nomor utang + nomor pembayaran, supaya
+ * baris kas bisa dilacak balik ke DebtPayment-nya.
+ */
+export async function recordDebtPaymentCash(
+  tx: Prisma.TransactionClient,
+  args: {
+    kind: "customer" | "supplier";
+    amount: number;
+    debtNumber: string;
+    paymentNumber: string;
+    paymentMethod: string;
+    userId: string;
+  }
+): Promise<void> {
+  if (args.amount <= 0) return;
+  const isCustomer = args.kind === "customer";
+  const baseCategory = isCustomer
+    ? "Pelunasan Piutang"
+    : "Pembayaran Utang Supplier";
+  const category =
+    args.paymentMethod === "CASH"
+      ? baseCategory
+      : `${baseCategory} (${args.paymentMethod})`;
+  await tx.cashMovement.create({
+    data: {
+      type: isCustomer ? "IN" : "OUT",
+      amount: args.amount,
+      description: isCustomer
+        ? `Pelunasan piutang ${args.debtNumber} (${args.paymentNumber})`
+        : `Pembayaran utang supplier ${args.debtNumber} (${args.paymentNumber})`,
+      category,
+      userId: args.userId,
+    },
+  });
+}
+
+/**
+ * FIX AUDIT (7 Des 2026, WEB-LOG-05) — kembalikan poin loyalitas saat
+ * penjualan dibatalkan.
+ * Poin hanya pernah didapat bila SEMUA syarat create terpenuhi (cermin
+ * createSale / POS / bot sales): pembayaran BUKAN CREDIT, customer BUKAN
+ * UMUM, grandTotal > 0, poin aktif, rate > 0. Jumlahnya dihitung ulang
+ * dengan rumus yang sama (floor(grandTotal / rate)) — poin TIDAK PERNAH
+ * disimpan per-sale, jadi dipakai rate SAAT INI; kalau admin mengubah
+ * rate antara create dan cancel, selisihnya ikut rate baru (catatan ini
+ * juga berlaku untuk seluruh riwayat poin lama).
+ * Pengurangan dijepit di 0: kalau sisa poin customer sudah lebih kecil
+ * dari yang didapat (mis. sebagian sudah dipakai), habiskan saja
+ * sisanya — poin tidak boleh negatif.
+ */
+export async function reverseSalePoints(
+  tx: Prisma.TransactionClient,
+  args: { customerId: string | null; paymentMethod: string; grandTotal: number }
+): Promise<void> {
+  if (!args.customerId) return;
+  if (args.paymentMethod === "CREDIT") return;
+  if (args.grandTotal <= 0) return;
+  const customer = await tx.customer.findUnique({
+    where: { id: args.customerId },
+    select: { type: true },
+  });
+  if (!customer || customer.type === "UMUM") return;
+  const setting = await tx.storeSetting.findFirst({
+    select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+  });
+  const pointsEnabled = setting?.pointsEnabled ?? true;
+  const rate = setting?.pointsRupiahPerPoint ?? 10000;
+  if (!pointsEnabled || rate <= 0) return;
+  const pointsEarned = Math.floor(args.grandTotal / rate);
+  if (pointsEarned <= 0) return;
+  const deducted = await tx.customer.updateMany({
+    where: { id: args.customerId, points: { gte: pointsEarned } },
+    data: { points: { decrement: pointsEarned } },
+  });
+  if (deducted.count === 0) {
+    await tx.customer.update({
+      where: { id: args.customerId },
+      data: { points: 0 },
+    });
+  }
+}
+
+/**
+ * FIX AUDIT (7 Des 2026, WEB-LOG-06) — sesuaikan kas saat penjualan
+ * diedit.
+ * Jumlah kas dari penjualan itu sendiri (bukan cicilan — cicilan punya
+ * baris kas sendiri sejak WEB-LOG-01): non-CREDIT = grandTotal baru;
+ * CREDIT = bagian yang dibayar di kasir (effectivePaid − preservedPaid).
+ * Baris kas asli dicari lewat deskripsi "Penjualan <invoice>" (pola
+ * yang sama dipakai reverseCashIn): jumlahnya DIUBAH ke nilai baru,
+ * bukan ditambah baris penyesuai — supaya pembatalan sesudah edit tetap
+ * membalik jumlah yang benar via reverseCashIn. Bila belum ada baris
+ * dan nilainya > 0, dibuat; bila nilainya 0, baris lama dihapus (tidak
+ * ada lagi uang tunai dari penjualan ini).
+ */
+export async function adjustSaleCashMovement(
+  tx: Prisma.TransactionClient,
+  args: { invoiceNumber: string; newCashInAmount: number; userId: string }
+): Promise<void> {
+  const original = await tx.cashMovement.findFirst({
+    where: { description: `Penjualan ${args.invoiceNumber}`, type: "IN" },
+  });
+  if (args.newCashInAmount <= 0) {
+    if (original) {
+      await tx.cashMovement.delete({ where: { id: original.id } });
+    }
+    return;
+  }
+  if (original) {
+    if (Number(original.amount) !== args.newCashInAmount) {
+      await tx.cashMovement.update({
+        where: { id: original.id },
+        data: { amount: args.newCashInAmount },
+      });
+    }
+    return;
+  }
+  await tx.cashMovement.create({
+    data: {
+      type: "IN",
+      amount: args.newCashInAmount,
+      description: `Penjualan ${args.invoiceNumber}`,
+      category: "Penjualan",
+      userId: args.userId,
+    },
+  });
+}
 export async function reverseCashIn(
   tx: Prisma.TransactionClient,
   args: { invoiceNumber: string; userId: string }

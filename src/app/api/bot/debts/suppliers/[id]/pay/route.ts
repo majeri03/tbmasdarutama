@@ -9,7 +9,7 @@ import {
   getBotActorUserId,
   toNum,
 } from "@/lib/bot-auth";
-import { withUniqueRetry } from "@/lib/utils/stock-units";
+import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
 import { DebtStatus, PaymentMethod } from "@prisma/client";
 import {
   getIdempotencyKey,
@@ -53,7 +53,6 @@ function asNumber(value: unknown): number | null {
 const VALID_METHODS: PaymentMethod[] = [
   "CASH",
   "TRANSFER",
-  "CREDIT",
   "DEBIT_CARD",
   "QRIS",
 ];
@@ -136,6 +135,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
         "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
         409
       );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
 
     const amount = asNumber(body.amount);
     if (amount === null || amount <= 0)
@@ -150,7 +154,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         : "";
     if (!VALID_METHODS.includes(paymentMethod as PaymentMethod))
       return botErr(
-        "Metode pembayaran tidak valid. Pilihan: CASH, TRANSFER, CREDIT, DEBIT_CARD, QRIS.",
+        "Metode pembayaran tidak valid. Pilihan: CASH, TRANSFER, DEBIT_CARD, QRIS.",
         400
       );
 
@@ -268,6 +272,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
               notes: notes || null,
               adminId: actorId,
             },
+          });
+
+          // FIX AUDIT (7 Des 2026, WEB-LOG-01): catat kas keluar di
+          // transaksi yang sama — dulu route ini (dan web) tidak pernah
+          // mencatat CashMovement untuk pembayaran utang supplier.
+          await recordDebtPaymentCash(tx, {
+            kind: "supplier",
+            amount,
+            debtNumber: debt.debtNumber,
+            paymentNumber,
+            paymentMethod,
+            userId: actorId,
           });
 
           // E. Purchase.paidAmount naik bersamaan (M-16). Status Purchase

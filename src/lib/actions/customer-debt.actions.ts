@@ -6,7 +6,7 @@ import { auth } from "@/lib/auth";
 import { DebtStatus, Prisma } from "@prisma/client";
 import { addPaymentSchema, AddPaymentInput } from "@/lib/validations/customer-debt.schema";
 import { requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession } from "@/lib/utils/role";
-import { withUniqueRetry } from "@/lib/utils/stock-units";
+import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
 
 //GET ALL CUSTOMER DEBTS
 export async function getAllCustomerDebts(filters?: {
@@ -435,6 +435,20 @@ export async function addCustomerDebtPayment(input: AddPaymentInput, externalSes
           notes: validated.notes,
           adminId: userId, // Sesuaikan dengan field Anda (adminId/createdById)
         },
+      });
+
+      // FIX AUDIT (7 Des 2026, WEB-LOG-01): catat kas masuk di transaksi
+      // yang sama — dulu pembayaran piutang tidak pernah masuk CashMovement.
+      await recordDebtPaymentCash(tx, {
+        kind: "customer",
+        // Number()/String(): tipe zod di sini bertumpu pada enum Prisma —
+        // bila client Prisma belum ter-generate, keduanya terinfer
+        // unknown; di runtime nilainya sudah number/string.
+        amount: Number(validated.amount),
+        debtNumber: debt.debtNumber,
+        paymentNumber,
+        paymentMethod: String(validated.paymentMethod),
+        userId,
       });
 
       // D. Update Data Penjualan (Sale)

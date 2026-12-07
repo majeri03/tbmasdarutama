@@ -9,7 +9,7 @@ import {
   getBotActorUserId,
   toNum,
 } from "@/lib/bot-auth";
-import { withUniqueRetry } from "@/lib/utils/stock-units";
+import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
 import { DebtStatus, PaymentMethod } from "@prisma/client";
 import {
   getIdempotencyKey,
@@ -53,7 +53,6 @@ function asNumber(value: unknown): number | null {
 const VALID_METHODS: PaymentMethod[] = [
   "CASH",
   "TRANSFER",
-  "CREDIT",
   "DEBIT_CARD",
   "QRIS",
 ];
@@ -103,8 +102,8 @@ function resolvePaymentDate(input: Date): Date {
  * - Transaksi Prisma: potong sisa utang secara atomik, catat DebtPayment,
  *   status baru PAID bila sisa 0, kalau tidak PARTIAL; Sale ikut naik
  *   paidAmount-nya, dan jadi COMPLETED bila utang lunas.
- * - TIDAK mencatat CashMovement (sama seperti web — temuan lama, tetap
- *   terbuka, di luar lingkup).
+ * - Mencatat CashMovement type IN di transaksi yang sama (FIX AUDIT
+ *   7 Des 2026, WEB-LOG-01).
  * - DebtPayment.adminId diisi id SUPER_ADMIN pertama (getBotActorUserId),
  *   karena bot tidak punya user id.
  */
@@ -137,6 +136,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
         "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
         409
       );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
 
     const amount = asNumber(body.amount);
     if (amount === null || amount <= 0)
@@ -151,7 +155,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         : "";
     if (!VALID_METHODS.includes(paymentMethod as PaymentMethod))
       return botErr(
-        "Metode pembayaran tidak valid. Pilihan: CASH, TRANSFER, CREDIT, DEBIT_CARD, QRIS.",
+        "Metode pembayaran tidak valid. Pilihan: CASH, TRANSFER, DEBIT_CARD, QRIS.",
         400
       );
 
@@ -263,6 +267,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
               notes: notes || null,
               adminId: actorId,
             },
+          });
+
+          // FIX AUDIT (7 Des 2026, WEB-LOG-01): catat kas masuk di
+          // transaksi yang sama — dulu route ini (dan web) tidak pernah
+          // mencatat CashMovement untuk pelunasan piutang.
+          await recordDebtPaymentCash(tx, {
+            kind: "customer",
+            amount,
+            debtNumber: debt.debtNumber,
+            paymentNumber,
+            paymentMethod,
+            userId: actorId,
           });
 
           // E. Update penjualan: paidAmount naik; bila lunas, Sale jadi

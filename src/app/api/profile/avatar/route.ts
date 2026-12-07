@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import {
@@ -13,6 +14,7 @@ import {
   deleteR2FileByUrl,
   countUserUploadsToday,
 } from "@/lib/utils/r2-tracking";
+import { fetchWorkerWithTimeout } from "@/lib/utils/storage";
 
 // WS-9 (26 Nov 2026, fitur Profil): foto profil user.
 //
@@ -170,10 +172,14 @@ export async function POST(request: NextRequest) {
     const oldAvatarUrl = current.avatarUrl;
 
     const timestamp = Date.now();
-    const randomString = Math.random().toString(36).substring(2, 15);
+    // FIX AUDIT (7 Des 2026, WEB-QLT-03): crypto.randomUUID() (CSPRNG),
+    // bukan Math.random() — nama file tidak boleh bisa ditebak/di ulang.
+    const randomString = crypto.randomUUID();
     const filename = `${AVATAR_FOLDER}/${userId}-${timestamp}-${randomString}.${extension}`;
 
-    const uploadResponse = await fetch(`${WORKER_URL}/upload`, {
+    // Timeout 30 detik (lihat storage.ts) — request gantung tidak boleh
+    // menahan route tanpa batas.
+    const uploadResponse = await fetchWorkerWithTimeout(`${WORKER_URL}/upload`, {
       method: "POST",
       headers: {
         "X-Filename": filename,

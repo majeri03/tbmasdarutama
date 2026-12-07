@@ -43,8 +43,9 @@ function serializeSalesman(
     _count: { sales: number };
   },
   // WS-8 (25 Nov 2026): total per salesman — dihitung SERVER dengan rumus
-  // yang SAMA seperti getSalesmanDetail (calcSalesmanFee, semua penjualan
-  // apa pun statusnya), supaya angka di tabel daftar = angka di modal
+  // yang SAMA seperti getSalesmanDetail (calcSalesmanFee; penjualan
+  // CANCELLED/RETURN fee Rp0 dan tidak masuk total penjualan — FIX AUDIT
+  // 7 Des 2026, WEB-LOG-02), supaya angka di tabel daftar = angka di modal
   // detail. Ini BUKAN perubahan rumus fee; hanya supaya tabel bisa
   // menampilkan kolom Total Penjualan & Total Fee tanpa N+1 request
   // detail per baris. Kalau totals tidak disertakan (mis. getSalesmanById),
@@ -89,6 +90,7 @@ export async function getSalesmen(
         select: {
           salesmanId: true,
           grandTotal: true,
+          status: true,
           salesmanFeeEnabled: true,
           salesmanFeePercent: true,
         },
@@ -100,15 +102,21 @@ export async function getSalesmen(
     for (const s of allSales) {
       if (!s.salesmanId) continue;
       const grandTotal = Number(s.grandTotal);
-      const fee = calcSalesmanFee(
-        grandTotal,
-        globalEnabled,
-        globalPercent,
-        s.salesmanFeeEnabled,
-        s.salesmanFeePercent
-      );
+      // FIX AUDIT (7 Des 2026, WEB-LOG-02): penjualan CANCELLED/RETURN
+      // fee-nya Rp0 dan tidak masuk total penjualan — salesman tidak
+      // dibayar atas penjualan yang batal/return.
+      const isVoid = s.status === "CANCELLED" || s.status === "RETURN";
+      const fee = isVoid
+        ? { amount: 0 }
+        : calcSalesmanFee(
+            grandTotal,
+            globalEnabled,
+            globalPercent,
+            s.salesmanFeeEnabled,
+            s.salesmanFeePercent
+          );
       const cur = totalsBySalesman.get(s.salesmanId) ?? { totalSales: 0, totalFee: 0 };
-      cur.totalSales += grandTotal;
+      if (!isVoid) cur.totalSales += grandTotal;
       cur.totalFee += fee.amount;
       totalsBySalesman.set(s.salesmanId, cur);
     }
@@ -482,6 +490,10 @@ export async function getSalesmanDetail(id: string, externalSession?: AuthSessio
 
     const rows: SalesmanDetailSaleRow[] = sales.map((s) => {
       const grandTotal = Number(s.grandTotal);
+      // FIX AUDIT (7 Des 2026, WEB-LOG-02): penjualan CANCELLED/RETURN
+      // fee-nya Rp0 (feeEnabled/feePercent tetap ditampilkan sebagai
+      // info pengaturan, hanya jumlah fee yang dinolkan).
+      const isVoid = s.status === "CANCELLED" || s.status === "RETURN";
       const fee = calcSalesmanFee(
         grandTotal,
         globalEnabled,
@@ -500,18 +512,22 @@ export async function getSalesmanDetail(id: string, externalSession?: AuthSessio
         feePercentOverride: s.salesmanFeePercent,
         feeEnabled: fee.enabled,
         feePercent: fee.percent,
-        feeAmount: fee.amount,
+        feeAmount: isVoid ? 0 : fee.amount,
       };
     });
 
-    // Fee tetap dihitung per baris sesuai aturan (tanpa pengecualian status):
-    // kalau ada penjualan CANCELLED/RETURN yang fee-nya harus Rp0, ubah di
-    // sini — jangan di UI — supaya total server dan tampilan tetap sama.
+    // Total hanya dari penjualan yang tidak batal/return: fee baris
+    // CANCELLED/RETURN sudah Rp0 (lihat di atas) dan grandTotal-nya
+    // dikeluarkan dari totalSales supaya daftar = detail.
     const data: SalesmanDetail = {
       salesman,
       feeSetting: { enabled: globalEnabled, percent: globalPercent },
       sales: rows,
-      totalSales: rows.reduce((sum, r) => sum + r.grandTotal, 0),
+      totalSales: rows.reduce(
+        (sum, r) =>
+          sum + (r.status === "CANCELLED" || r.status === "RETURN" ? 0 : r.grandTotal),
+        0
+      ),
       totalFee: rows.reduce((sum, r) => sum + r.feeAmount, 0),
       salesCount: rows.length,
     };

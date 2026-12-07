@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/utils/api";
 import {
@@ -5,7 +6,10 @@ import {
   markR2FilesDeletedByKeys,
   countUserUploadsToday,
 } from "@/lib/utils/r2-tracking";
-import { extractR2Filename } from "@/lib/utils/storage";
+import {
+  extractR2Filename,
+  fetchWorkerWithTimeout,
+} from "@/lib/utils/storage";
 
 // ✅ Only need Worker URL
 const WORKER_URL = process.env.CLOUDFLARE_WORKER_URL;
@@ -156,12 +160,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Generate unique filename with optional custom folder (e.g., proofs_delivery, proofs_payment, products)
+    // FIX AUDIT (7 Des 2026, WEB-QLT-03): crypto.randomUUID() (CSPRNG),
+    // bukan Math.random() — nama file tidak boleh bisa ditebak/di ulang.
     const timestamp = Date.now();
-    const randomString = Math.random().toString(36).substring(2, 15);
+    const randomString = crypto.randomUUID();
     const filename = `${cleanFolder}/${timestamp}-${randomString}.${extension}`;
 
-    // Upload to Cloudflare R2 via Worker
-    const uploadResponse = await fetch(`${WORKER_URL}/upload`, {
+    // Upload to Cloudflare R2 via Worker (timeout 30 detik, lihat storage.ts)
+    const uploadResponse = await fetchWorkerWithTimeout(`${WORKER_URL}/upload`, {
       method: "POST",
       headers: {
         "X-Filename": filename,
@@ -279,7 +285,7 @@ export async function DELETE(request: NextRequest) {
     let workerUnreachable = false;
     if (WORKER_URL) {
       try {
-        const res = await fetch(`${WORKER_URL}/delete`, {
+        const res = await fetchWorkerWithTimeout(`${WORKER_URL}/delete`, {
           method: "DELETE",
           headers: {
             "X-Filename": filename,
