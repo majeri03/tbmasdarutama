@@ -12,6 +12,12 @@ import {
   writeBotAudit,
   getBotActorUserId,
 } from "@/lib/bot-auth";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
 
 // Pesan auth gagal — sama dengan yang dipakai WS-B (GET):
 // 401 "Kunci bot tidak valid.", 429 "Terlalu banyak permintaan...".
@@ -226,6 +232,24 @@ export async function POST(request: NextRequest) {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
 
+    // Round 2 (P2) — idempotency: retry dengan kunci yang sama tidak
+    // menulis dua kali (replay / conflict / processing 409).
+    const idemKey = getIdempotencyKey(request, body);
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/products", body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+
     // --- Validasi input ---
     const name =
       typeof body.name === "string" ? body.name.trim() : "";
@@ -438,7 +462,11 @@ export async function POST(request: NextRequest) {
       success: true,
     });
 
-    return botOk(serializeProduct(full));
+    const responseData = serializeProduct(full);
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/products", body, 200, responseData);
+    }
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_PRODUCTS_POST_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);

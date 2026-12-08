@@ -31,6 +31,9 @@ export async function GET(request: NextRequest) {
     const result = await getInventoryReport({
       categoryId: params.categoryId,
       supplierId: params.supplierId,
+      // Round 2 P7: lihat komentar yang sama di reports/sales.
+      page: searchParams.has("page") ? params.page : undefined,
+      limit: searchParams.has("limit") ? params.limit : undefined,
     }, session);
 
     if (!result.success) {

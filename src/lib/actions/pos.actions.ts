@@ -18,6 +18,7 @@ import {
   recordCashIn,
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
+import { pointsEarnedForSale } from "@/lib/pure/points";
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
 
 // Get products for POS
@@ -353,12 +354,28 @@ export async function createPosTransaction(data: CreateSaleInput) {
       prisma.$transaction(async (tx) => {
         const invoiceNumber = await generateInvoiceNumber(tx);
 
+        // 0. Poin loyalitas (Round 2 P5b): hitung DI SINI supaya bisa
+        // disimpan di Sale.pointsEarned. Syarat & rumus sama seperti
+        // createSale (PKG-E #6).
+        const pointsSetting = await tx.storeSetting.findFirst({
+          select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+        });
+        const pointsEarned = pointsEarnedForSale({
+          // as string: lihat sale.actions.ts (A0).
+          paymentMethod: validated.paymentMethod as string,
+          customerType: customer.type,
+          grandTotal: totals.grandTotal,
+          pointsEnabled: pointsSetting?.pointsEnabled ?? true,
+          rate: pointsSetting?.pointsRupiahPerPoint ?? 10000,
+        });
+
         // 1. Create Sale + Items (Nested Write)
         const newSale = await tx.sale.create({
             data: {
                 invoiceNumber,
                 customerId: validated.customerId,
                 cashierId: session.user.id,
+                pointsEarned,
                 // PKG-E (23 Nov 2026, perbaikan 7 item #5): salesman
                 // tercatat internal saja — tidak pernah dicetak.
                 salesmanId: validated.salesmanId || null,
@@ -366,6 +383,8 @@ export async function createPosTransaction(data: CreateSaleInput) {
                 discount: totals.discount,
                 tax: totals.tax,
                 grandTotal: totals.grandTotal,
+                // Round 2 P5 (d, WEB-LOG-10): asal eksplisit.
+                origin: "POS",
                 paymentMethod: validated.paymentMethod,
                 paidAmount: validated.paidAmount,
                 changeAmount,
@@ -429,6 +448,8 @@ export async function createPosTransaction(data: CreateSaleInput) {
           amount: validated.paymentMethod === PaymentMethod.CREDIT ? validated.paidAmount : totals.grandTotal,
           description: `Penjualan ${invoiceNumber}`,
           userId: session.user.id,
+          // Round 2 P5 (c): tautan eksplisit ke penjualan.
+          saleId: newSale.id,
         });
 
         // 3. Handle Debt (Jika Kredit) — hanya kalau masih ada sisa hutang (m-9:
@@ -453,31 +474,13 @@ export async function createPosTransaction(data: CreateSaleInput) {
           }
         }
 
-        // 3b. Poin loyalitas (PKG-E, perbaikan 7 item #6 — sama seperti
-        // createSale di sale.actions.ts): HANYA kalau SEMUA syarat
-        // terpenuhi — poin diaktifkan di pengaturan toko, pembayaran
-        // BUKAN CREDIT (lunas), customer BUKAN UMUM, dan grandTotal > 0.
-        // Poin = floor(grandTotal / pointsRupiahPerPoint).
-        if (
-          validated.paymentMethod !== PaymentMethod.CREDIT &&
-          customer.type !== "UMUM" &&
-          totals.grandTotal > 0
-        ) {
-          const setting = await tx.storeSetting.findFirst({
-            select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+        // 3b. Poin loyalitas: berikan poin yang sudah dihitung di
+        // langkah 0 (dan sudah disimpan di Sale.pointsEarned).
+        if (pointsEarned > 0) {
+          await tx.customer.update({
+            where: { id: validated.customerId },
+            data: { points: { increment: pointsEarned } },
           });
-          // Tidak ada baris pengaturan = pakai default schema (aktif, Rp 10.000/poin).
-          const pointsEnabled = setting?.pointsEnabled ?? true;
-          const rate = setting?.pointsRupiahPerPoint ?? 10000;
-          if (pointsEnabled && rate > 0) {
-            const pointsEarned = Math.floor(totals.grandTotal / rate);
-            if (pointsEarned > 0) {
-              await tx.customer.update({
-                where: { id: validated.customerId },
-                data: { points: { increment: pointsEarned } },
-              });
-            }
-          }
         }
 
         return newSale;

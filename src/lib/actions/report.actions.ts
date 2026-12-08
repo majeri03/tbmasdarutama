@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { SaleStatus, DebtStatus, PurchaseStatus } from "@prisma/client";
 import { requirePermission, type AuthSession } from "../utils/role";
+import { resolveReportDateRange, resolvePagination } from "@/lib/pure/report-range";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -128,51 +129,87 @@ export async function getSalesReport(filters: ReportFilters, externalSession?: A
       return { success: false, error: "Unauthorized" };
     }
     requirePermission(session, "VIEW_REPORTS");
-    const { dateFrom, dateTo, customerId, status } = filters;
+    const { customerId, status } = filters;
+    // Round 2 P7 (WEB-PERF-01): tanpa rentang, default 90 hari terakhir
+    // (dulu: seluruh tabel). Baris dipaging; ringkasan dihitung dari
+    // AGREGAT (bukan dari baris halaman ini) supaya total tetap benar —
+    // pola yang sama dengan getDebtsReport (M20).
+    const range = resolveReportDateRange({
+      dateFrom: filters.dateFrom ? new Date(filters.dateFrom) : null,
+      dateTo: filters.dateTo ? new Date(filters.dateTo) : null,
+    });
+    const { page, pageSize, skip, take } = resolvePagination({
+      page: filters.page,
+      pageSize: filters.limit,
+    });
+    const saleWhere = {
+      AND: [
+        { saleDate: { gte: startOfWitaDay(range.dateFrom) } },
+        { saleDate: { lte: endOfWitaDay(range.dateTo) } },
+        customerId ? { customerId } : {},
+        // Aturan bersama laporan (item 142): hanya CANCELLED yang
+        // dikeluarkan. Filter status eksplisit (mis. untuk melihat yang
+        // dibatalkan) tetap dihormati.
+        status ? { status: status as SaleStatus } : { status: { not: SaleStatus.CANCELLED } },
+      ],
+    };
 
-    const sales = await prisma.sale.findMany({
-      where: {
-        AND: [
-          dateFrom ? { saleDate: { gte: startOfWitaDay(new Date(dateFrom)) } } : {},
-          dateTo ? { saleDate: { lte: endOfWitaDay(new Date(dateTo)) } } : {},
-          customerId ? { customerId } : {},
-          // Aturan bersama laporan (item 142): hanya CANCELLED yang
-          // dikeluarkan. Filter status eksplisit (mis. untuk melihat yang
-          // dibatalkan) tetap dihormati.
-          status ? { status: status as SaleStatus } : { status: { not: SaleStatus.CANCELLED } },
-        ],
-      },
-      include: {
-        customer: true,
-        cashier: {
-          select: { name: true },
-        },
-        saleItems: {
-          include: {
-            product: true,
-            unit: true,
+    const [sales, totalTransactions, agg, byMethod] = await Promise.all([
+      prisma.sale.findMany({
+        where: saleWhere,
+        include: {
+          customer: true,
+          cashier: {
+            select: { name: true },
+          },
+          saleItems: {
+            include: {
+              product: true,
+              unit: true,
+            },
           },
         },
-      },
-      orderBy: { saleDate: "desc" },
-    });
+        orderBy: { saleDate: "desc" },
+        skip,
+        take,
+      }),
+      prisma.sale.count({ where: saleWhere }),
+      prisma.sale.aggregate({
+        where: saleWhere,
+        _sum: { grandTotal: true, discount: true, tax: true },
+      }),
+      prisma.sale.groupBy({
+        by: ["paymentMethod"],
+        where: saleWhere,
+        _sum: { grandTotal: true },
+      }),
+    ]);
 
     const serializedSales = serializePrismaData(sales);
 
     const summary = {
-      totalTransactions: serializedSales.length,
-      totalRevenue: serializedSales.reduce((sum: number, sale: any) => sum + Number(sale.grandTotal), 0),
-      totalDiscount: serializedSales.reduce((sum: number, sale: any) => sum + Number(sale.discount), 0),
-      totalTax: serializedSales.reduce((sum: number, sale: any) => sum + Number(sale.tax), 0),
-      paymentMethods: serializedSales.reduce((acc: Record<string, number>, sale: any) => {
-        acc[sale.paymentMethod] = (acc[sale.paymentMethod] || 0) + Number(sale.grandTotal);
-        return acc;
-      }, {} as Record<string, number>),
+      totalTransactions,
+      totalRevenue: Number(agg._sum.grandTotal ?? 0),
+      totalDiscount: Number(agg._sum.discount ?? 0),
+      totalTax: Number(agg._sum.tax ?? 0),
+      paymentMethods: Object.fromEntries(
+        byMethod.map((row: any) => [row.paymentMethod, Number(row._sum.grandTotal ?? 0)])
+      ) as Record<string, number>,
     };
 
     return {
       success: true,
-      data: { sales: serializedSales, summary, store: await getReportStoreInfo() },
+      data: {
+        sales: serializedSales,
+        summary,
+        store: await getReportStoreInfo(),
+        pagination: {
+          page,
+          pageSize,
+          total: totalTransactions,
+          totalPages: Math.ceil(totalTransactions / pageSize),
+        },
+      },
     };
   } catch (error) {
     console.error("Error getSalesReport:", error);
@@ -188,43 +225,68 @@ export async function getInventoryReport(filters: ReportFilters, externalSession
     }
     requirePermission(session, "VIEW_REPORTS");
     const { categoryId, supplierId } = filters;
-
-    const products = await prisma.product.findMany({
-      where: {
-        AND: [
-          { deletedAt: null },
-          categoryId ? { categoryId } : {},
-          supplierId ? { supplierId } : {},
-        ],
-      },
-      include: {
-        category: true,
-        subCategory: true,
-        supplier: true,
-        productUnits: {
-          include: {
-            unit: true,
-          },
-          where: { isPrimary: true },
-        },
-      },
-      orderBy: { name: "asc" },
+    // Round 2 P7 (WEB-PERF-01): baris dipaging (default 50, maks 200).
+    // Ringkasan dihitung dari query ringan terpisah (bukan dari baris
+    // halaman ini) supaya total tetap benar — pola getDebtsReport (M20).
+    const { page, pageSize, skip, take } = resolvePagination({
+      page: filters.page,
+      pageSize: filters.limit,
     });
+    const productWhere = {
+      AND: [
+        { deletedAt: null },
+        categoryId ? { categoryId } : {},
+        supplierId ? { supplierId } : {},
+      ],
+    };
+
+    const [products, totalProducts, summaryRows] = await Promise.all([
+      prisma.product.findMany({
+        where: productWhere,
+        include: {
+          category: true,
+          subCategory: true,
+          supplier: true,
+          productUnits: {
+            include: {
+              unit: true,
+            },
+            where: { isPrimary: true },
+          },
+        },
+        orderBy: { name: "asc" },
+        skip,
+        take,
+      }),
+      prisma.product.count({ where: productWhere }),
+      prisma.product.findMany({
+        where: productWhere,
+        select: {
+          currentStock: true,
+          minStock: true,
+          category: { select: { name: true } },
+          productUnits: {
+            where: { isPrimary: true },
+            select: { buyPrice: true },
+          },
+        },
+      }),
+    ]);
 
     const serializedProducts = serializePrismaData(products);
 
     const summary = {
-      totalProducts: serializedProducts.length,
-      totalStockValue: serializedProducts.reduce((sum: number, product: any) => {
+      totalProducts,
+      totalStockValue: summaryRows.reduce((sum: number, product: any) => {
         const primaryUnit = product.productUnits[0];
         if (primaryUnit) {
           return sum + (product.currentStock * Number(primaryUnit.buyPrice));
         }
         return sum;
       }, 0),
-      lowStockProducts: serializedProducts.filter((p: any) => p.currentStock <= p.minStock).length,
-      outOfStockProducts: serializedProducts.filter((p: any) => p.currentStock === 0).length,
-      categoriesBreakdown: serializedProducts.reduce((acc: Record<string, number>, product: any) => {
+      lowStockProducts: summaryRows.filter((p: any) => p.currentStock <= p.minStock).length,
+      outOfStockProducts: summaryRows.filter((p: any) => p.currentStock === 0).length,
+      categoriesBreakdown: summaryRows.reduce((acc: Record<string, number>, product: any) => {
         // Kategori wajib di schema, tapi jangan jatuhkan seluruh laporan
         // kalau ada produk yang referensinya hilang (item 141).
         const categoryName = product.category?.name ?? "Tanpa Kategori";
@@ -235,7 +297,17 @@ export async function getInventoryReport(filters: ReportFilters, externalSession
 
     return {
       success: true,
-      data: { products: serializedProducts, summary, store: await getReportStoreInfo() },
+      data: {
+        products: serializedProducts,
+        summary,
+        store: await getReportStoreInfo(),
+        pagination: {
+          page,
+          pageSize,
+          total: totalProducts,
+          totalPages: Math.ceil(totalProducts / pageSize),
+        },
+      },
     };
   } catch (error) {
     console.error("Error getInventoryReport:", error);
@@ -269,6 +341,15 @@ export async function getFinancialReport(filters: DateRangeFilter, externalSessi
       }
     }
 
+    // Round 2 P7 (WEB-PERF-01): tanpa rentang/period, default 90 hari
+    // terakhir (dulu: seluruh tabel). Laporan ini TIDAK dipaging:
+    // ringkasan — termasuk HPP yang dihitung per item di JS — butuh
+    // seluruh baris periode; rentang default adalah pembatasnya.
+    const range = resolveReportDateRange({
+      dateFrom: dateFrom ? new Date(dateFrom) : null,
+      dateTo: dateTo ? new Date(dateTo) : null,
+    });
+
     const sales = await prisma.sale.findMany({
       where: {
         AND: [
@@ -277,8 +358,8 @@ export async function getFinancialReport(filters: DateRangeFilter, externalSessi
           // COMPLETED, sehingga laporan keuangan menghitung 7 transaksi
           // sementara laporan penjualan menghitung 10 (selisih Rp7.650).
           { status: { not: SaleStatus.CANCELLED } },
-          dateFrom ? { saleDate: { gte: startOfWitaDay(new Date(dateFrom)) } } : {},
-          dateTo ? { saleDate: { lte: endOfWitaDay(new Date(dateTo)) } } : {},
+          { saleDate: { gte: startOfWitaDay(range.dateFrom) } },
+          { saleDate: { lte: endOfWitaDay(range.dateTo) } },
         ],
       },
       include: {
@@ -307,8 +388,8 @@ export async function getFinancialReport(filters: DateRangeFilter, externalSessi
       where: {
         AND: [
           { status: "RECEIVED" },
-          dateFrom ? { purchaseDate: { gte: startOfWitaDay(new Date(dateFrom)) } } : {},
-          dateTo ? { purchaseDate: { lte: endOfWitaDay(new Date(dateTo)) } } : {},
+          { purchaseDate: { gte: startOfWitaDay(range.dateFrom) } },
+          { purchaseDate: { lte: endOfWitaDay(range.dateTo) } },
         ],
       },
     });
@@ -316,8 +397,8 @@ export async function getFinancialReport(filters: DateRangeFilter, externalSessi
     const customerDebts = await prisma.customerDebt.findMany({
       where: {
         AND: [
-          dateFrom ? { createdAt: { gte: startOfWitaDay(new Date(dateFrom)) } } : {},
-          dateTo ? { createdAt: { lte: endOfWitaDay(new Date(dateTo)) } } : {},
+          { createdAt: { gte: startOfWitaDay(range.dateFrom) } },
+          { createdAt: { lte: endOfWitaDay(range.dateTo) } },
         ],
       },
     });
@@ -484,50 +565,91 @@ export async function getPurchasesReport(filters: ReportFilters, externalSession
       return { success: false, error: "Unauthorized" };
     }
     requirePermission(session, "VIEW_REPORTS");
-    const { dateFrom, dateTo, supplierId, status } = filters;
+    const { supplierId, status } = filters;
+    // Round 2 P7 (WEB-PERF-01): default 90 hari terakhir; baris dipaging;
+    // ringkasan dari AGREGAT (pola getDebtsReport / getSalesReport).
+    const range = resolveReportDateRange({
+      dateFrom: filters.dateFrom ? new Date(filters.dateFrom) : null,
+      dateTo: filters.dateTo ? new Date(filters.dateTo) : null,
+    });
+    const { page, pageSize, skip, take } = resolvePagination({
+      page: filters.page,
+      pageSize: filters.limit,
+    });
+    const purchaseWhere = {
+      AND: [
+        { purchaseDate: { gte: startOfWitaDay(range.dateFrom) } },
+        { purchaseDate: { lte: endOfWitaDay(range.dateTo) } },
+        supplierId ? { supplierId } : {},
+        status ? { status: status as PurchaseStatus } : {},
+      ],
+    };
 
-    const purchases = await prisma.purchase.findMany({
-      where: {
-        AND: [
-          dateFrom ? { purchaseDate: { gte: startOfWitaDay(new Date(dateFrom)) } } : {},
-          dateTo ? { purchaseDate: { lte: endOfWitaDay(new Date(dateTo)) } } : {},
-          supplierId ? { supplierId } : {},
-          status ? { status: status as PurchaseStatus } : {},
-        ],
-      },
-      include: {
-        supplier: true,
-        admin: {
-          select: { name: true },
-        },
-        purchaseItems: {
-          include: {
-            product: true,
-            unit: true,
+    const [purchases, totalPurchases, agg, bySupplier, suppliers] = await Promise.all([
+      prisma.purchase.findMany({
+        where: purchaseWhere,
+        include: {
+          supplier: true,
+          admin: {
+            select: { name: true },
+          },
+          purchaseItems: {
+            include: {
+              product: true,
+              unit: true,
+            },
           },
         },
-      },
-      orderBy: { purchaseDate: "desc" },
-    });
+        orderBy: { purchaseDate: "desc" },
+        skip,
+        take,
+      }),
+      prisma.purchase.count({ where: purchaseWhere }),
+      prisma.purchase.aggregate({
+        where: purchaseWhere,
+        _sum: { grandTotal: true, discount: true, paidAmount: true },
+      }),
+      prisma.purchase.groupBy({
+        by: ["supplierId"],
+        where: purchaseWhere,
+        _sum: { grandTotal: true },
+      }),
+      // Peta nama supplier untuk breakdown (tabel supplier kecil).
+      prisma.supplier.findMany({ select: { id: true, name: true } }),
+    ]);
 
     const serializedPurchases = serializePrismaData(purchases);
+    const supplierNames = new Map(suppliers.map((s: any) => [s.id, s.name]));
+    const totalAmount = Number(agg._sum.grandTotal ?? 0);
+    const totalPaid = Number(agg._sum.paidAmount ?? 0);
 
     const summary = {
-      totalPurchases: serializedPurchases.length,
-      totalAmount: serializedPurchases.reduce((sum: number, purchase: any) => sum + Number(purchase.grandTotal), 0),
-      totalDiscount: serializedPurchases.reduce((sum: number, purchase: any) => sum + Number(purchase.discount), 0),
-      totalPaid: serializedPurchases.reduce((sum: number, purchase: any) => sum + Number(purchase.paidAmount), 0),
-      totalUnpaid: serializedPurchases.reduce((sum: number, purchase: any) => sum + (Number(purchase.grandTotal) - Number(purchase.paidAmount)), 0),
-      supplierBreakdown: serializedPurchases.reduce((acc: Record<string, number>, purchase: any) => {
-        const supplierName = purchase.supplier?.name ?? "Tanpa Supplier";
-        acc[supplierName] = (acc[supplierName] || 0) + Number(purchase.grandTotal);
-        return acc;
-      }, {} as Record<string, number>),
+      totalPurchases,
+      totalAmount,
+      totalDiscount: Number(agg._sum.discount ?? 0),
+      totalPaid,
+      totalUnpaid: totalAmount - totalPaid,
+      supplierBreakdown: Object.fromEntries(
+        bySupplier.map((row: any) => [
+          row.supplierId ? (supplierNames.get(row.supplierId) ?? "Tanpa Supplier") : "Tanpa Supplier",
+          Number(row._sum.grandTotal ?? 0),
+        ])
+      ) as Record<string, number>,
     };
 
     return {
       success: true,
-      data: { purchases: serializedPurchases, summary, store: await getReportStoreInfo() },
+      data: {
+        purchases: serializedPurchases,
+        summary,
+        store: await getReportStoreInfo(),
+        pagination: {
+          page,
+          pageSize,
+          total: totalPurchases,
+          totalPages: Math.ceil(totalPurchases / pageSize),
+        },
+      },
     };
   } catch (error) {
     console.error("Error getPurchasesReport:", error);
@@ -543,38 +665,58 @@ export async function getProductListReport(filters: ReportFilters) {
     }
     requirePermission(session, "VIEW_REPORTS");
     const { categoryId, supplierId } = filters;
+    // Round 2 P7 (WEB-PERF-01): baris dipaging (default 50, maks 200).
+    const { page, pageSize, skip, take } = resolvePagination({
+      page: filters.page,
+      pageSize: filters.limit,
+    });
+    const productWhere = {
+      AND: [
+        { deletedAt: null },
+        { isActive: true },
+        categoryId ? { categoryId } : {},
+        supplierId ? { supplierId } : {},
+      ],
+    };
 
-    const products = await prisma.product.findMany({
-      where: {
-        AND: [
-          { deletedAt: null },
-          { isActive: true },
-          categoryId ? { categoryId } : {},
-          supplierId ? { supplierId } : {},
-        ],
-      },
-      include: {
-        category: true,
-        subCategory: true,
-        supplier: true,
-        productUnits: {
-          include: {
-            unit: true,
+    const [products, totalProducts] = await Promise.all([
+      prisma.product.findMany({
+        where: productWhere,
+        include: {
+          category: true,
+          subCategory: true,
+          supplier: true,
+          productUnits: {
+            include: {
+              unit: true,
+            },
+          },
+          productImages: {
+            where: { isPrimary: true },
+            take: 1,
           },
         },
-        productImages: {
-          where: { isPrimary: true },
-          take: 1,
-        },
-      },
-      orderBy: { code: "asc" },
-    });
+        orderBy: { code: "asc" },
+        skip,
+        take,
+      }),
+      prisma.product.count({ where: productWhere }),
+    ]);
 
     const serializedProducts = serializePrismaData(products);
 
     return {
       success: true,
-      data: { products: serializedProducts, store: await getReportStoreInfo() },
+      data: {
+        products: serializedProducts,
+        store: await getReportStoreInfo(),
+        pagination: {
+          page,
+          pageSize,
+          total: totalProducts,
+          totalPages: Math.ceil(totalProducts / pageSize),
+        },
+      },
     };
   } catch (error) {
     console.error("Error getProductListReport:", error);

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { X, DollarSign } from "lucide-react";
 import { SupplierDebtData } from "@/types/supplier-debt";
-import { PaymentMethod } from "@prisma/client";
+import type { SupplierDebtPaymentMethod } from "@/lib/validations/supplier-debt.schema";
 import { addSupplierDebtPayment } from "@/lib/actions/supplier-debt.actions";
 import { useToast } from "@/components/ui/toast";
 import { formatCurrency } from "@/lib/utils/pos-helpers";
@@ -23,7 +23,8 @@ export function PaymentModal({
 }: PaymentModalProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [amount, setAmount] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("TRANSFER");
+  const [paymentMethod, setPaymentMethod] =
+    useState<SupplierDebtPaymentMethod>("TRANSFER");
   const [paymentDate, setPaymentDate] = useState(
     new Date().toISOString().split("T")[0]
   );
@@ -193,7 +194,9 @@ export function PaymentModal({
             </label>
             <select
               value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+              onChange={(e) =>
+                setPaymentMethod(e.target.value as SupplierDebtPaymentMethod)
+              }
               className="input-field [color-scheme:dark]"
               required
             >

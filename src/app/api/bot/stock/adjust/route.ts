@@ -14,6 +14,12 @@ import {
   saveIdempotency,
   replayIdempotentResponse,
 } from "@/lib/bot-idempotency";
+import {
+  applyConditionalStockUpdate,
+  runWithStockConflictRetry,
+  STOCK_CONFLICT,
+} from "@/lib/utils/stock-units";
+import { computeBotAdjustment } from "@/lib/pure/stock-adjustment";
 
 function botAuthFail(status: 401 | 403 | 429) {
   if (status === 403)
@@ -117,48 +123,68 @@ export async function POST(request: NextRequest) {
     const actorId = await getBotActorUserId();
     if (!actorId) return botErr("Terjadi kesalahan internal server.", 500);
 
-    // Baca stok + hitung + catat SEMUA di dalam satu transaksi (pola M-5
-    // di stock.actions.ts) supaya dua adjustment bersamaan tidak saling
-    // menimpa.
-    let result;
+    // Round 2 (WEB-LOG-04): baca + hitung + tulis bersyarat di dalam
+    // satu transaksi, diulang maksimal 3x bila stok berubah di tengah
+    // jalan. Transaksi Read Committed saja TIDAK cukup (dua adjustment
+    // bersamaan bisa membaca nilai sama dan saling menimpa) — karena
+    // itu tulisnya memakai updateMany bersyarat
+    // (applyConditionalStockUpdate), pola yang sama dengan penjualan.
+    let result: {
+      movement: { id: string };
+      previousStock: number;
+      newStock: number;
+    };
     try {
-      result = await prisma.$transaction(async (tx) => {
-        const fresh = await tx.product.findUnique({
-          where: { id: productId },
-          select: { currentStock: true },
-        });
-        if (!fresh) throw new Error("PRODUCT_NOT_FOUND");
+      result = await runWithStockConflictRetry<{
+        movement: { id: string };
+        previousStock: number;
+        newStock: number;
+      }>(() =>
+        prisma.$transaction(async (tx) => {
+          const fresh = await tx.product.findUnique({
+            where: { id: productId },
+            select: { currentStock: true },
+          });
+          if (!fresh) throw new Error("PRODUCT_NOT_FOUND");
 
-        const newStock = fresh.currentStock + quantity;
+          // Perhitungan murni diuji di pure/stock-adjustment.test.ts.
+          // Stok minus tanpa alasan ditolak di sini (tidak terjangkau
+          // bila validasi reason di atas lolos — reason wajib — tapi
+          // tetap dijaga supaya aturannya tidak hilang kalau validasi
+          // di atas berubah).
+          const newStock = computeBotAdjustment({
+            currentStock: fresh.currentStock,
+            delta: quantity,
+            reason,
+          });
 
-        // Pertahanan berlapis: stok minus tanpa alasan ditolak.
-        // (Tidak terjangkau bila validasi reason di atas lolos — reason
-        // wajib — tapi tetap dijaga di sini supaya aturannya tidak hilang
-        // kalau validasi di atas berubah.)
-        if (newStock < 0 && !reason) throw new Error(NEGATIVE_WITHOUT_REASON);
-
-        const movement = await tx.stockMovement.create({
-          data: {
+          // Tulis bersyarat: gagal (STOCK_CONFLICT) bila stok berubah
+          // sejak dibaca — transaksi diulang dari awal oleh retry di luar.
+          await applyConditionalStockUpdate(
+            tx,
             productId,
-            type: "ADJUSTMENT",
-            quantity,
-            referenceType: "Adjustment",
-            notes: reason,
-            createdById: actorId,
-          },
-        });
+            fresh.currentStock,
+            newStock
+          );
 
-        await tx.product.update({
-          where: { id: productId },
-          data: { currentStock: newStock },
-        });
+          const movement = await tx.stockMovement.create({
+            data: {
+              productId,
+              type: "ADJUSTMENT",
+              quantity,
+              referenceType: "Adjustment",
+              notes: reason,
+              createdById: actorId,
+            },
+          });
 
-        return {
-          movement,
-          previousStock: fresh.currentStock,
-          newStock,
-        };
-      });
+          return {
+            movement,
+            previousStock: fresh.currentStock,
+            newStock,
+          };
+        })
+      );
     } catch (error) {
       if (error instanceof Error && error.message === "PRODUCT_NOT_FOUND")
         return botErr("Produk tidak ditemukan.", 404);
@@ -166,6 +192,11 @@ export async function POST(request: NextRequest) {
         return botErr(
           "Stok tidak boleh minus tanpa alasan. Isi alasan penyesuaian dulu.",
           400
+        );
+      if (error instanceof Error && error.message === STOCK_CONFLICT)
+        return botErr(
+          "Stok produk berubah saat diproses. Coba lagi.",
+          409
         );
       throw error;
     }

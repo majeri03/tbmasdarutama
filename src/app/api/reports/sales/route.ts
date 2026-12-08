@@ -51,6 +51,10 @@ export async function GET(request: NextRequest) {
       dateTo: params.dateTo ?? parseAliasDate(searchParams.get("endDate")),
       customerId: params.customerId,
       status: params.status,
+      // Round 2 P7: teruskan paging hanya bila diminta — kalau tidak,
+      // default action yang berlaku (bukan default 10 parsePageLimit).
+      page: searchParams.has("page") ? params.page : undefined,
+      limit: searchParams.has("limit") ? params.limit : undefined,
     }, session);
 
     if (!result.success) {

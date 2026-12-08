@@ -8,6 +8,12 @@ import {
   parseSearchParams,
 } from "@/lib/utils/api";
 import { getSales, createSale } from "@/lib/actions/sale.actions";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotentWebResponse,
+  replayIdempotentWebResponse,
+} from "@/lib/bot-idempotency";
 import { hasPermission } from "@/lib/utils/role";
 import { PaymentMethod, SaleStatus } from "@prisma/client";
 
@@ -80,6 +86,27 @@ export async function POST(request: NextRequest) {
     if (!hasPermission(session, "CREATE_SALE")) return forbiddenResponse();
 
     const body = await request.json();
+
+    // Round 2 (P2) — dedupe server untuk retry (APK-LOG-01): kunci dari
+    // header Idempotency-Key atau field body idempotencyKey. Replay
+    // tidak menjalankan createSale lagi (jadi tidak ada notifikasi
+    // ganda, penjualan ganda, atau stok terpotong dua kali).
+    const idemKey = getIdempotencyKey(request, body);
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/sales", body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentWebResponse(idem);
+    if (idem?.kind === "conflict")
+      return errorResponse(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return errorResponse(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+
     const result = await createSale(body, session);
 
     if (!result.success) {
@@ -89,6 +116,17 @@ export async function POST(request: NextRequest) {
     // Notifikasi order baru sudah dikirim di dalam createSale() (sale.actions.ts).
     // Jangan panggil onNewOrder lagi di sini — dulu blok inilah yang bikin
     // 1 transaksi jadi 2 notifikasi identik (2 baris DB + 2 push per token).
+
+    if (idemKey) {
+      await saveIdempotentWebResponse(
+        idemKey,
+        "/api/sales",
+        body,
+        201,
+        result.data,
+        result.message
+      );
+    }
 
     return successResponse(result.data, result.message, 201);
   } catch (error) {

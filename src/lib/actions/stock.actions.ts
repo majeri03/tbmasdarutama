@@ -7,6 +7,14 @@ import {
   type StockAdjustmentInput,
 } from "@/lib/validations/stock.schema";
 import { MovementType, Prisma } from "@prisma/client";
+import {
+  applyConditionalStockUpdate,
+  runWithStockConflictRetry,
+} from "@/lib/utils/stock-units";
+import {
+  computeStockAdjustment,
+  computeDeleteReversal,
+} from "@/lib/pure/stock-adjustment";
 import { auth } from "@/lib/auth";
 import { requireMinimumRole, requirePermission, type AuthSession } from "../utils/role";
 
@@ -186,82 +194,80 @@ export async function createStockAdjustment(input: StockAdjustmentInput) {
     const validated = stockAdjustmentSchema.parse(input);
 
     // M-5 FIX (Nov 2026): baca stok + hitung + catat SEMUA di dalam satu
-    // transaksi. Sebelumnya stok dibaca di luar transaksi lalu stok baru
-    // dihitung dari bacaan basi — dua adjustment bersamaan saling menimpa.
-    // Selain itu, untuk tipe ADJUSTMENT quantity yang dicatat sekarang adalah
-    // SELISIH (stok baru - stok sekarang), bukan level absolut: naik dicatat
-    // sebagai IN, turun sebagai OUT, sebesar |selisih|. Dengan begitu riwayat
-    // stok konsisten (jumlah IN - OUT = perubahan stok) dan penghapusan
-    // movement bisa membalikkan efeknya dengan benar (lihat
-    // deleteStockMovement). referenceType tetap "Manual Adjustment" supaya
-    // asal movement tetap ketahuan.
-    const result = await prisma.$transaction(async (tx) => {
-      const product = await tx.product.findUnique({
-        where: { id: validated.productId },
-        select: { currentStock: true, name: true },
-      });
-      if (!product) {
-        throw new Error("Produk tidak ditemukan");
-      }
-
-      let newStock = product.currentStock;
-      let movementType = validated.type;
-      let movementQty = validated.quantity;
-
-      if (validated.type === MovementType.IN) {
-        newStock += validated.quantity;
-      } else if (validated.type === MovementType.OUT) {
-        newStock -= validated.quantity;
-      } else if (validated.type === MovementType.ADJUSTMENT) {
-        // quantity = stok akhir yang diinginkan (level absolut dari form).
-        const delta = validated.quantity - product.currentStock;
-        if (delta === 0) {
-          throw new Error("Stock sudah sama dengan nilai adjustment, tidak ada perubahan");
+    // transaksi. Selain itu, untuk tipe ADJUSTMENT quantity yang dicatat
+    // sekarang adalah SELISIH (stok baru - stok sekarang), bukan level
+    // absolut: naik dicatat sebagai IN, turun sebagai OUT, sebesar
+    // |selisih|. Dengan begitu riwayat stok konsisten (jumlah IN - OUT =
+    // perubahan stok) dan penghapusan movement bisa membalikkan efeknya
+    // dengan benar (lihat deleteStockMovement). referenceType tetap
+    // "Manual Adjustment" supaya asal movement tetap ketahuan.
+    //
+    // Round 2 (WEB-LOG-04): transaksi saja TIDAK menyelesaikan lost
+    // update di Read Committed (koreksi atas klaim M-5 lama) — tulis
+    // stok kini memakai updateMany bersyarat
+    // (applyConditionalStockUpdate) dan seluruh transaksi diulang
+    // maksimal 3x bila stok berubah di tengah jalan.
+    const result = await runWithStockConflictRetry<{
+      movement: { id: string };
+      productName: string;
+      newStock: number;
+    }>(() =>
+      prisma.$transaction(async (tx) => {
+        const product = await tx.product.findUnique({
+          where: { id: validated.productId },
+          select: { currentStock: true, name: true },
+        });
+        if (!product) {
+          throw new Error("Produk tidak ditemukan");
         }
-        movementType = delta > 0 ? MovementType.IN : MovementType.OUT;
-        movementQty = Math.abs(delta);
-        newStock = validated.quantity;
-      } else {
-        // RETURN: barang kembali masuk (stok bertambah).
-        newStock += validated.quantity;
-      }
 
-      if (newStock < 0) {
-        throw new Error("Stock tidak mencukupi untuk adjustment ini");
-      }
+        // Perhitungan murni diuji di pure/stock-adjustment.test.ts.
+        // Number()/as: validated.* terinfer unknown bila tipe Prisma
+        // belum ter-generate; di runtime ini sudah number/string
+        // (zod sudah memvalidasi).
+        const { newStock, movementType, movementQty } =
+          computeStockAdjustment({
+            currentStock: product.currentStock,
+            type: validated.type as "IN" | "OUT" | "ADJUSTMENT" | "RETURN",
+            quantity: Number(validated.quantity),
+          });
 
-      // PENTEST FIX (22 Nov 2026, L21): referenceType dari klien tidak
-      // boleh dipercaya — dulu movement manual bisa dilabeli "Purchase" /
-      // "Sale" sehingga lolos dari proteksi hapus di deleteStockMovement
-      // (jejak audit palsu). Hanya dua label sah yang diizinkan: dari
-      // form adjustment ("Manual Adjustment") dan dari halaman Stock
-      // Opname ("Stock Opname"); sisanya dipaksa "Manual Adjustment".
-      const safeReferenceType =
-        validated.referenceType === "Stock Opname"
-          ? "Stock Opname"
-          : "Manual Adjustment";
+        // PENTEST FIX (22 Nov 2026, L21): referenceType dari klien tidak
+        // boleh dipercaya — dulu movement manual bisa dilabeli "Purchase" /
+        // "Sale" sehingga lolos dari proteksi hapus di deleteStockMovement
+        // (jejak audit palsu). Hanya dua label sah yang diizinkan: dari
+        // form adjustment ("Manual Adjustment") dan dari halaman Stock
+        // Opname ("Stock Opname"); sisanya dipaksa "Manual Adjustment".
+        const safeReferenceType =
+          validated.referenceType === "Stock Opname"
+            ? "Stock Opname"
+            : "Manual Adjustment";
 
-      // Create stock movement
-      const movement = await tx.stockMovement.create({
-        data: {
-          productId: validated.productId,
-          type: movementType,
-          quantity: movementQty,
-          referenceType: safeReferenceType,
-          referenceId: validated.referenceId,
-          notes: validated.notes,
-          createdById: session.user.id,
-        },
-      });
+        // Tulis bersyarat dulu: gagal (STOCK_CONFLICT) bila stok berubah
+        // sejak dibaca — transaksi diulang dari awal oleh retry di luar.
+        await applyConditionalStockUpdate(
+          tx,
+          validated.productId as string,
+          product.currentStock,
+          newStock
+        );
 
-      // Update product stock
-      await tx.product.update({
-        where: { id: validated.productId },
-        data: { currentStock: newStock },
-      });
+        // Create stock movement
+        const movement = await tx.stockMovement.create({
+          data: {
+            productId: validated.productId,
+            type: movementType,
+            quantity: movementQty,
+            referenceType: safeReferenceType,
+            referenceId: validated.referenceId,
+            notes: validated.notes,
+            createdById: session.user.id,
+          },
+        });
 
-      return { movement, productName: product.name, newStock };
-    });
+        return { movement, productName: product.name, newStock };
+      })
+    );
 
     revalidatePath("/dashboard/stocks");
     revalidatePath("/dashboard/products");
@@ -511,28 +517,32 @@ export async function deleteStockMovement(id: string) {
         error: "Pergerakan ADJUSTMENT lama tidak bisa dihapus karena arah perubahannya tidak tercatat. Sesuaikan stok lewat Stock Opname.",
       };
     }
-    const delta =
-      movement.type === MovementType.IN || movement.type === MovementType.RETURN
-        ? -movement.quantity
-        : movement.quantity;
 
-    // Delete and update in transaction
-    await prisma.$transaction(async (tx) => {
-      const fresh = await tx.product.findUnique({
-        where: { id: movement.product.id },
-        select: { currentStock: true },
-      });
-      if (!fresh) throw new Error("Produk tidak ditemukan");
-      const newStock = fresh.currentStock + delta;
-      if (newStock < 0) {
-        throw new Error("Tidak dapat menghapus: stock akan menjadi negatif");
-      }
-      await tx.stockMovement.delete({ where: { id } });
-      await tx.product.update({
-        where: { id: movement.product.id },
-        data: { currentStock: newStock },
-      });
-    });
+    // Round 2 (WEB-LOG-04): hapus + balik stok dengan updateMany
+    // bersyarat + retry (maksimal 3x), pola yang sama dengan
+    // createStockAdjustment — transaksi saja tidak cukup di Read Committed.
+    await runWithStockConflictRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const fresh = await tx.product.findUnique({
+          where: { id: movement.product.id },
+          select: { currentStock: true },
+        });
+        if (!fresh) throw new Error("Produk tidak ditemukan");
+        // Perhitungan murni diuji di pure/stock-adjustment.test.ts.
+        const newStock = computeDeleteReversal({
+          currentStock: fresh.currentStock,
+          movementType: movement.type,
+          movementQty: movement.quantity,
+        });
+        await tx.stockMovement.delete({ where: { id } });
+        await applyConditionalStockUpdate(
+          tx,
+          movement.product.id,
+          fresh.currentStock,
+          newStock
+        );
+      })
+    );
 
     revalidatePath("/dashboard/stocks");
     revalidatePath("/dashboard/products");

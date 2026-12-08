@@ -7,6 +7,12 @@ import {
   sanitizeBotError,
   writeBotAudit,
 } from "@/lib/bot-auth";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -66,6 +72,24 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
 
+    // Round 2 (P2) — idempotency: retry dengan kunci yang sama tidak
+    // menulis dua kali (replay / conflict / processing 409).
+    const idemKey = getIdempotencyKey(request, { ...body, id });
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/customers/[id]/points", { ...body, id })
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+
     const delta = asNumber(body.delta);
     if (delta === null || !Number.isInteger(delta))
       return botErr("Jumlah penyesuaian poin harus bilangan bulat.", 400);
@@ -113,13 +137,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
       success: true,
     });
 
-    return botOk({
+    const responseData = {
       id: updated.id,
       code: updated.code,
       name: updated.name,
       points: updated.points,
       delta,
-    });
+    };
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/customers/[id]/points", { ...body, id }, 200, responseData);
+    }
+    return botOk(responseData);
   } catch (error) {
     if (error instanceof Error && error.message === "CUSTOMER_NOT_FOUND")
       return botErr("Customer tidak ditemukan.", 404);

@@ -104,7 +104,7 @@ function resolvePaymentDate(input: Date): Date {
  *   paidAmount-nya, dan jadi COMPLETED bila utang lunas.
  * - Mencatat CashMovement type IN di transaksi yang sama (FIX AUDIT
  *   7 Des 2026, WEB-LOG-01).
- * - DebtPayment.adminId diisi id SUPER_ADMIN pertama (getBotActorUserId),
+ * - DebtPayment.adminId diisi id akun sistem BOT (getBotActorUserId),
  *   karena bot tidak punya user id.
  */
 export async function POST(request: NextRequest, context: RouteContext) {

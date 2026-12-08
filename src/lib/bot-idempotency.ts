@@ -1,15 +1,20 @@
 /**
- * Fase 1 W1 (30 Nov 2026, patch v2.9.4) — idempotency untuk tulis API bot.
+ * Idempotency untuk tulis API — bot DAN web (round 2, P2).
  *
- * Masalah (audit Fase 0 §4.3): TIDAK ADA idempotency di tulis web mana
- * pun. Retry bot atas POST yang sama (mis. timeout padahal server sudah
- * menulis) membuat transaksi KEDUA: penjualan ganda, pembayaran piutang
- * ganda, penyesuaian stok ganda.
+ * Asal (Fase 1 W1, 30 Nov 2026, patch v2.9.4): idempotency untuk tulis
+ * API bot, karena retry bot atas POST yang sama membuat transaksi
+ * KEDUA: penjualan ganda, pembayaran piutang ganda, penyesuaian
+ * stok ganda.
  *
- * Cara pakai di route POST bot (setelah auth + parse body, sebelum
- * validasi/handler jalan):
+ * Round 2: helper yang sama dipakai route web non-bot
+ * (POST /api/sales, /api/debts/payments, /api/stocks) dan SEMUA
+ * route tulis bot (bukan hanya 6 POST). Kunci diambil dari header
+ * `Idempotency-Key`, atau dari field body `idempotencyKey` (kompat
+ * APK — APK mengirim keduanya).
  *
- *   const idemKey = getIdempotencyKey(request);
+ * Cara pakai di route (setelah auth + parse body, sebelum handler):
+ *
+ *   const idemKey = getIdempotencyKey(request, body);
  *   const idem = idemKey
  *     ? await checkIdempotency(idemKey, "/api/bot/sales", body)
  *     : null;
@@ -19,22 +24,27 @@
  *   if (idem?.kind === "processing")
  *     return botErr("Permintaan dengan kunci ini sedang diproses.", 409);
  *   // ... handler jalan seperti biasa ...
- *   // Sesudah handler SUKSES (tepat sebelum return botOk):
- *   if (idemKey) await saveIdempotency(idemKey, "/api/bot/sales", body, 200, responseBody);
+ *   // Sesudah handler SUKSES (tepat sebelum return sukses):
+ *   if (idemKey) await saveIdempotency(idemKey, "/api/bot/sales", body, 200, responseData);
+ *
+ * Route web memakai pasangan yang sama dengan pembungkus web:
+ * replay -> `replayIdempotentWebResponse(idem)`,
+ * simpan  -> `saveIdempotentWebResponse(idemKey, endpoint, body, 201, data, message)`.
+ * Snapshot web menyimpan `{ data, message }` supaya replay persis
+ * sama dengan `successResponse(data, message, status)` pertama.
  *
  * Aturan:
  * - Kunci diambil dari header Idempotency-Key (bot mengirim ID draf
- *   pending). Header tidak ada -> lanjut normal tanpa idempotency
- *   (kompatibel mundur; pemanggil lama tidak pecah).
+ *   pending; APK mengirim UUID per niat transaksi), atau field body
+ *   `idempotencyKey`. Header tidak ada & body tidak ada -> lanjut
+ *   normal tanpa idempotency (kompatibel mundur).
  * - Kunci sama + payload sama -> kembalikan snapshot respons tersimpan
  *   (status sukses yang sama), handler TIDAK dijalankan lagi.
  * - Kunci sama + payload beda -> 409 (kunci tidak boleh dipakai ulang
  *   untuk isi lain).
  * - Kunci sama + payload sama + request pertama MASIH JALAN (baris sudah
  *   direservasi tapi belum ada snapshot) -> 409 "sedang diproses" (FIX
- *   AUDIT 7 Des 2026, WEB-SEC-01). Dulu celah ini check-then-act: dua
- *   retry bersamaan sama-sama melihat "belum ada baris" dan sama-sama
- *   menulis (penjualan/piutang/stok ganda). Reservasi memakai unique
+ *   AUDIT 7 Des 2026, WEB-SEC-01). Reservasi memakai unique
  *   [key, endpoint] — create kedua gagal P2002 dan diputuskan dari baris
  *   pemenang. Reservasi basi (> 5 menit tanpa snapshot, mis. handler
  *   crash sebelum menyimpan) boleh diambil alih retry supaya kunci
@@ -55,56 +65,40 @@
  *   ID draf (draf baru = kunci baru), dan risiko sebaliknya — tulis
  *   ganda saat retry bersamaan — jauh lebih mahal (uang/stok ganda).
  * - TIDAK PERNAH mencatat kunci API / token di sini: yang disimpan
- *   hanya kunci idempotency bot + hash payload + snapshot respons
+ *   hanya kunci idempotency + hash payload + snapshot respons
  *   (respons bot tidak pernah berisi buyPrice / password / token).
  */
-import crypto from "node:crypto";
+import { hashIdempotencyPayload } from "@/lib/pure/idempotency-hash";
+// Round 2 (P1): hash payload murni tinggal di src/lib/pure/idempotency-hash.ts
+// dan diuji Vitest; modul ini mengimpor ulang & mengekspor ulangnya.
+export { hashIdempotencyPayload } from "@/lib/pure/idempotency-hash";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { isUniqueViolation } from "@/lib/utils/stock-units";
+import { successResponse } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
 
 /** Panjang kunci maksimum (kolom key TEXT, tapi dibatasi supaya header aneh ditolak lunak). */
 const MAX_KEY_LENGTH = 255;
 
 /**
- * Ambil kunci dari header Idempotency-Key. Kosong / hanya spasi /
- * lebih dari 255 karakter -> null (diperlakukan seperti tidak ada
- * kunci: lanjut normal tanpa idempotency).
+ * Ambil kunci dari header Idempotency-Key, atau (round 2, P2) dari
+ * field body `idempotencyKey` bila header tidak ada. Kosong / hanya
+ * spasi / lebih dari 255 karakter -> null (diperlakukan seperti
+ * tidak ada kunci: lanjut normal tanpa idempotency).
  */
-export function getIdempotencyKey(request: Request): string | null {
-  const raw = request.headers.get("Idempotency-Key")?.trim();
-  if (!raw || raw.length > MAX_KEY_LENGTH) return null;
-  return raw;
-}
-
-/**
- * Serialisasi JSON deterministik: kunci objek diurutkan, supaya dua
- * body yang isinya sama tapi urutan kuncinya beda menghasilkan hash
- * yang sama. undefined di dalam objek diabaikan (seperti JSON.stringify).
- */
-function stableStringify(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value) ?? "null";
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((v) => stableStringify(v)).join(",")}]`;
-  }
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(record)
-    .filter((k) => record[k] !== undefined)
-    .sort();
-  return `{${keys
-    .map((k) => `${JSON.stringify(k)}:${stableStringify(record[k])}`)
-    .join(",")}}`;
-}
-
-/** Hash SHA-256 dari body (dipakai membandingkan "payload sama?"). */
-export function hashIdempotencyPayload(body: unknown): string {
-  return crypto
-    .createHash("sha256")
-    .update(stableStringify(body), "utf8")
-    .digest("hex");
+export function getIdempotencyKey(
+  request: Request,
+  body?: Record<string, unknown> | null
+): string | null {
+  const fromHeader = request.headers.get("Idempotency-Key")?.trim();
+  if (fromHeader && fromHeader.length <= MAX_KEY_LENGTH) return fromHeader;
+  const fromBody =
+    body && typeof body.idempotencyKey === "string"
+      ? body.idempotencyKey.trim()
+      : "";
+  if (fromBody && fromBody.length <= MAX_KEY_LENGTH) return fromBody;
+  return null;
 }
 
 export type IdempotencyCheck =
@@ -120,6 +114,76 @@ export type IdempotencyCheck =
  * boleh diambil alih retry (lihat checkIdempotency).
  */
 const PROCESSING_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Store idempotency (round 2, P2) — satu-satunya permukaan yang
+ * dipakai check/save, supaya logikanya bisa diuji dengan fake store
+ * tanpa DB (lihat src/lib/idempotency.test.ts). Default-nya adapter
+ * Prisma di bawah; route produksi tidak perlu mengoper store.
+ */
+export type IdempotencyRow = {
+  requestHash: string;
+  status: number | null;
+  responseJson: unknown;
+  updatedAt: Date;
+};
+
+export interface IdempotencyStore {
+  findUnique(args: { key: string; endpoint: string }): Promise<IdempotencyRow | null>;
+  create(args: {
+    key: string;
+    endpoint: string;
+    requestHash: string;
+    status?: number;
+    responseJson?: unknown;
+  }): Promise<unknown>;
+  updateMany(args: {
+    key: string;
+    endpoint: string;
+    requestHash: string;
+    status?: number;
+    responseJson?: unknown;
+  }): Promise<{ count: number }>;
+}
+
+const prismaIdempotencyStore: IdempotencyStore = {
+  async findUnique({ key, endpoint }) {
+    const row = await prisma.idempotencyKey.findUnique({
+      where: { key_endpoint: { key, endpoint } },
+      select: {
+        requestHash: true,
+        status: true,
+        responseJson: true,
+        updatedAt: true,
+      },
+    });
+    return row as IdempotencyRow | null;
+  },
+  async create({ key, endpoint, requestHash, status, responseJson }) {
+    return prisma.idempotencyKey.create({
+      data: {
+        key,
+        endpoint,
+        requestHash,
+        status,
+        responseJson: (responseJson ?? undefined) as Prisma.InputJsonValue | undefined,
+      },
+    });
+  },
+  async updateMany({ key, endpoint, requestHash, status, responseJson }) {
+    return prisma.idempotencyKey.updateMany({
+      where: { key, endpoint, requestHash },
+      data: {
+        ...(status !== undefined ? { status } : {}),
+        ...(responseJson !== undefined
+          ? { responseJson: responseJson as Prisma.InputJsonValue }
+          : {}),
+        // Tulis ulang hash yang sama supaya updatedAt naik (reclaim).
+        requestHash,
+      },
+    });
+  },
+};
 
 /**
  * Cek kunci SEBELUM handler jalan — sekaligus mereservasi kunci untuk
@@ -138,26 +202,16 @@ const PROCESSING_TTL_MS = 5 * 60 * 1000;
 export async function checkIdempotency(
   key: string,
   endpoint: string,
-  body: unknown
+  body: unknown,
+  store: IdempotencyStore = prismaIdempotencyStore
 ): Promise<IdempotencyCheck> {
   const requestHash = hashIdempotencyPayload(body);
   try {
-    const readRow = () =>
-      prisma.idempotencyKey.findUnique({
-        where: { key_endpoint: { key, endpoint } },
-        select: {
-          requestHash: true,
-          status: true,
-          responseJson: true,
-          updatedAt: true,
-        },
-      });
+    const readRow = () => store.findUnique({ key, endpoint });
     let row = await readRow();
     if (!row) {
       try {
-        await prisma.idempotencyKey.create({
-          data: { key, endpoint, requestHash },
-        });
+        await store.create({ key, endpoint, requestHash });
         return { kind: "proceed" };
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -181,10 +235,7 @@ export async function checkIdempotency(
         // snapshot): ambil alih — tulis ulang hash yang sama supaya
         // updatedAt naik, lalu jalan seperti biasa.
         try {
-          await prisma.idempotencyKey.updateMany({
-            where: { key, endpoint, requestHash },
-            data: { requestHash },
-          });
+          await store.updateMany({ key, endpoint, requestHash });
         } catch (error) {
           console.error("[BOT_IDEMPOTENCY_CHECK_ERROR]", endpoint, error);
         }
@@ -223,42 +274,38 @@ export async function saveIdempotency(
   endpoint: string,
   body: unknown,
   status: number,
-  responseBody: unknown
+  responseBody: unknown,
+  store: IdempotencyStore = prismaIdempotencyStore
 ): Promise<void> {
   const requestHash = hashIdempotencyPayload(body);
   // Normalisasi JSON murni (lihat docstring di atas).
-  let snapshot: Prisma.InputJsonValue;
+  let snapshot: unknown;
   try {
-    snapshot = JSON.parse(JSON.stringify(responseBody)) as Prisma.InputJsonValue;
+    snapshot = JSON.parse(JSON.stringify(responseBody));
   } catch (error) {
     console.error("[BOT_IDEMPOTENCY_SAVE_ERROR]", endpoint, error);
     return;
   }
   try {
-    await prisma.idempotencyKey.create({
-      data: {
-        key,
-        endpoint,
-        requestHash,
-        status,
-        responseJson: snapshot,
-      },
+    await store.create({
+      key,
+      endpoint,
+      requestHash,
+      status,
+      responseJson: snapshot,
     });
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
+    if (isUniqueViolation(error)) {
       // Balapan: baris sudah dibuat request lain yang bersamaan.
       // Timpa HANYA bila hash-nya sama (isi sama) — kalau beda, kunci
       // itu memang konflik dan snapshot orang lain harus dipertahankan.
       try {
-        await prisma.idempotencyKey.updateMany({
-          where: { key, endpoint, requestHash },
-          data: {
-            status,
-            responseJson: snapshot,
-          },
+        await store.updateMany({
+          key,
+          endpoint,
+          requestHash,
+          status,
+          responseJson: snapshot,
         });
       } catch (inner) {
         console.error("[BOT_IDEMPOTENCY_SAVE_ERROR]", endpoint, inner);
@@ -284,4 +331,38 @@ export function replayIdempotentResponse(check: {
     { success: true, data: check.body },
     { status: check.status }
   );
+}
+
+/**
+ * Pasangan web (round 2, P2) untuk route non-bot.
+ * Snapshot web menyimpan `{ data, message }` supaya replay persis
+ * sama dengan `successResponse(data, message, status)` pertama.
+ */
+export async function saveIdempotentWebResponse(
+  key: string,
+  endpoint: string,
+  body: unknown,
+  status: number,
+  data: unknown,
+  message?: string,
+  store: IdempotencyStore = prismaIdempotencyStore
+): Promise<void> {
+  await saveIdempotency(
+    key,
+    endpoint,
+    body,
+    status,
+    { data, message },
+    store
+  );
+}
+
+/** Replay snapshot web: { success: true, data, message? } + status awal. */
+export function replayIdempotentWebResponse(check: {
+  kind: "replay";
+  status: number;
+  body: unknown;
+}): NextResponse {
+  const snapshot = (check.body ?? {}) as { data?: unknown; message?: string };
+  return successResponse(snapshot.data, snapshot.message, check.status);
 }

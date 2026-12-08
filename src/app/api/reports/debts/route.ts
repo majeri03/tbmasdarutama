@@ -33,6 +33,10 @@ export async function GET(request: NextRequest) {
       customerId: params.customerId,
       supplierId: params.supplierId,
       status: params.status,
+      // Round 2 P7: teruskan paging hanya bila diminta (lihat
+      // reports/sales) — action sudah mendukungnya sejak M20.
+      page: searchParams.has("page") ? params.page : undefined,
+      limit: searchParams.has("limit") ? params.limit : undefined,
     }, session);
 
     if (!result.success) {

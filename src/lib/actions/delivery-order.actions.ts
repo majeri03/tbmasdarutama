@@ -28,6 +28,7 @@ import {
   validateDeliveryItemsAgainstSale,
   subtractSaleQuantities,
 } from "@/lib/utils/stock-units";
+import { nextInvoiceNumber, invoiceNumberSuffix } from "@/lib/pure/invoice-number";
 
 // WS-4 (26 Nov 2026): plat kendaraan adalah TURUNAN sopir — DO tidak
 // boleh menyimpan sopir A dengan plat sopir B. API create DO hanya
@@ -395,27 +396,23 @@ async function generateInvoiceNumber(tx: Prisma.TransactionClient) {
   // lihat getWitaDatePrefix di atas (generateDONumber).
   const dateStr = getWitaDatePrefix();
 
-  // 1. Cari nomor terakhir berdasarkan ABJAD (invoiceNumber), BUKAN tanggal (createdAt)
-  const lastSale = await tx.sale.findFirst({
+  // 1. Round 2 P5 (e, WEB-QLT-04): suffix NUMERIK maksimum hari ini
+  // (bukan orderBy desc leksikal — salah di atas 9.999/hari).
+  const todays = await tx.sale.findMany({
     where: {
       invoiceNumber: { startsWith: `INV-${dateStr}` },
     },
-    orderBy: { invoiceNumber: "desc" }, // <--- GANTI JADI INI (PENTING!)
+    select: { invoiceNumber: true },
   });
+  let invoiceNumber = nextInvoiceNumber(
+    todays.map((s: { invoiceNumber: string }) => s.invoiceNumber),
+    dateStr
+  );
 
-  let nextNumber = 1;
-  if (lastSale) {
-    const parts = lastSale.invoiceNumber.split("-");
-    const lastNum = parseInt(parts[2]); 
-    if (!isNaN(lastNum)) {
-      nextNumber = lastNum + 1;
-    }
-  }
-
-  // 2. SAFETY CHECK: Pastikan nomor benar-benar belum ada (Anti-Crash)
-  let invoiceNumber = `INV-${dateStr}-${nextNumber.toString().padStart(4, "0")}`;
-  
-  // Cek ke database apakah nomor ini sudah ada? Jika ada, naikkan +1 lagi
+  // 2. SAFETY CHECK: Pastikan nomor benar-benar belum ada (Anti-Crash).
+  // Dua create bersamaan bisa menghitung nomor yang sama — tabrakan
+  // ditangkap di sini / oleh unique constraint + withUniqueRetry.
+  let nextNumber = invoiceNumberSuffix(invoiceNumber) ?? 1;
   while (await tx.sale.findUnique({ where: { invoiceNumber } })) {
     nextNumber++;
     invoiceNumber = `INV-${dateStr}-${nextNumber.toString().padStart(4, "0")}`;
@@ -624,6 +621,9 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
             paidAmount: 0,
             changeAmount: 0,
             notes: `Auto-Invoice DO: ${doNumber}. ${validated.notes || ""}`,
+            // Round 2 P5 (d, WEB-LOG-10): asal eksplisit; prefix di notes
+            // dipertahankan untuk tampilan, tapi keputusan memakai origin.
+            origin: "AUTO_DO",
             saleItems: {
               create: saleItemsData // Data yang sudah disiapkan di atas
             }
@@ -806,7 +806,8 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
     const isDeliveredRefresh = from === "DELIVERED" && validated.status === "DELIVERED";
 
     // Penjualan yang dibuat otomatis oleh DO ini (bukan penjualan POS asli).
-    const isAutoSale = !!deliveryOrder.sale?.notes?.startsWith("Auto-Invoice DO:");
+    // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
+    const isAutoSale = deliveryOrder.sale?.origin === "AUTO_DO";
 
     // ---- CANCELLED (dari PENDING / IN_TRANSIT): stok TIDAK pernah dipotong di
     // status ini, jadi tidak ada yang dikembalikan (M-12). Hutang & penjualan
@@ -894,10 +895,12 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
         // penuh DO tetap berlaku seperti dulu.
         let saleAlreadyDeducted = false;
         if (deliveryOrder.saleId) {
+          // Round 2 P5 (d, WEB-LOG-10): tidak lagi memakai daftar
+          // string referenceType — referenceId (= sale) + type OUT sudah
+          // menentukan (lihat komentar yang sama di bot delivery-orders).
           const saleMovements = await tx.stockMovement.findMany({
             where: {
               referenceId: deliveryOrder.saleId,
-              referenceType: { in: ["Sale", "POS_SALE", "Sale Edit"] },
               type: "OUT",
             },
             select: { id: true },
@@ -1234,7 +1237,8 @@ export async function deleteDeliveryOrder(id: string, externalSession?: AuthSess
         // justru MENCIPTAKAN stok dari nol.
         // B/C. Hapus hutang & penjualan HANYA kalau penjualannya dibuat otomatis
         // oleh DO ini. Penjualan POS asli tidak boleh ikut terhapus.
-        const isAutoSale = !!deliveryOrder.sale?.notes?.startsWith("Auto-Invoice DO:");
+        // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
+        const isAutoSale = deliveryOrder.sale?.origin === "AUTO_DO";
         if (deliveryOrder.saleId && isAutoSale) {
             await tx.customerDebt.deleteMany({
                 where: { saleId: deliveryOrder.saleId }
@@ -1364,7 +1368,8 @@ export async function cancelDeliveryOrder(id: string, externalSession?: AuthSess
 
     // 3. PROTEKSI PEMBAYARAN — hanya untuk penjualan otomatis DO ini.
     // Penjualan POS asli tidak ikut dibatalkan, jadi cicilannya bukan urusan DO.
-    const isAutoSale = !!deliveryOrder.sale?.notes?.startsWith("Auto-Invoice DO:");
+    // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
+    const isAutoSale = deliveryOrder.sale?.origin === "AUTO_DO";
     if (isAutoSale && deliveryOrder.sale && deliveryOrder.sale.customerDebts.length > 0) {
         const debt = deliveryOrder.sale.customerDebts[0];
         if (Number(debt.paidAmount) > 0) {
