@@ -1,0 +1,42 @@
+# CI web TB Masdar Utama (round 2, P1).
+#
+# Menjalankan di setiap push & pull request ke main:
+# install -> prisma generate -> type-check -> lint -> unit test.
+# Build Next.js TIDAK dijalankan di sini (butuh DATABASE_URL + env
+# produksi); build tetap diverifikasi di Vercel saat deploy.
+# Test butuh Node 22 (lihat package.json engines implisit: Next 16).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
