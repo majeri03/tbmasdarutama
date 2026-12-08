@@ -22,3 +22,9 @@ export const addPaymentSchema = z.object({
 });
 
 export type AddPaymentInput = z.infer<typeof addPaymentSchema>;
+
+// Metode bayar yang diterima skema (CREDIT dicoret oleh .refine() di atas).
+// Dipakai state modal supaya tipenya sama persis dengan yang diterima action
+// — kalau tidak, `next build` gagal: PaymentMethod penuh tidak bisa masuk
+// ke AddPaymentInput (lihat PaymentModal).
+export type CustomerDebtPaymentMethod = AddPaymentInput["paymentMethod"];
