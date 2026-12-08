@@ -12,6 +12,12 @@ import {
   getBotActorUserId,
 } from "@/lib/bot-auth";
 import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
+import {
   loadCheckoutProducts,
   loadUnitNames,
   prepareCheckoutItems,
@@ -23,8 +29,10 @@ import {
   reverseCashIn,
   reverseSalePoints,
   adjustSaleCashMovement,
+  adjustCustomerPoints,
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
+import { pointsEarnedForSale } from "@/lib/pure/points";
 
 // WS-D1 (28 Nov 2026) — detail / ubah / batalkan penjualan untuk API bot.
 // - GET: baca saja, semua level.
@@ -329,6 +337,24 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
 
+    // Round 2 (P2) — idempotency: retry dengan kunci yang sama tidak
+    // menulis dua kali (replay / conflict / processing 409).
+    const idemKey = getIdempotencyKey(request, { ...body, id });
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/sales/[id]", { ...body, id })
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+
     const itemsParsed = parseSaleItems(body.items);
     if (!itemsParsed.ok) return botErr(itemsParsed.error, 400);
     const items = itemsParsed.items;
@@ -547,7 +573,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     }
 
     // Prefix penjualan otomatis Surat Jalan dipertahankan (cermin web).
-    const isAutoSaleEdit = !!existing.notes?.startsWith("Auto-Invoice DO:");
+    // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
+    const isAutoSaleEdit = existing.origin === "AUTO_DO";
     const autoSalePrefix = isAutoSaleEdit
       ? (existing.notes!.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ??
         "Auto-Invoice DO: ")
@@ -559,6 +586,36 @@ export async function PUT(request: NextRequest, context: RouteContext) {
           ? notesRaw
           : `${autoSalePrefix}${notesRaw}`
         : existing.notes;
+
+    // Round 2 P5 (a+b): poin lama vs poin baru (cermin updateSale web).
+    // Dihitung di luar tx supaya bisa disimpan di data update sale;
+    // penyesuaian poin ke customer tetap di dalam tx.
+    const pointsSetting = await prisma.storeSetting.findFirst({
+      select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+    });
+    const pointsEnabled = pointsSetting?.pointsEnabled ?? true;
+    const pointsRate = pointsSetting?.pointsRupiahPerPoint ?? 10000;
+    const newPointsEarned = pointsEarnedForSale({
+      paymentMethod: newPaymentMethod,
+      customerType: customer.type,
+      grandTotal: totals.grandTotal,
+      pointsEnabled,
+      rate: pointsRate,
+    });
+    let oldPointsEarned = Number(existing.pointsEarned ?? 0);
+    if (oldPointsEarned <= 0 && existing.customerId) {
+      const oldCustomer = await prisma.customer.findUnique({
+        where: { id: existing.customerId },
+        select: { type: true },
+      });
+      oldPointsEarned = pointsEarnedForSale({
+        paymentMethod: existing.paymentMethod,
+        customerType: oldCustomer?.type ?? "UMUM",
+        grandTotal: Number(existing.grandTotal),
+        pointsEnabled,
+        rate: pointsRate,
+      });
+    }
 
     const actorId = await getBotActorUserId();
     if (!actorId) return botErr("Terjadi kesalahan internal server.", 500);
@@ -604,6 +661,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
                 paymentMethod: newPaymentMethod as PaymentMethod,
                 paidAmount: effectivePaid,
                 changeAmount,
+                // Round 2 P5 (b): simpan poin baru hasil edit.
+                pointsEarned: newPointsEarned,
                 status,
                 notes: finalNotes,
                 saleItems: {
@@ -718,12 +777,27 @@ export async function PUT(request: NextRequest, context: RouteContext) {
             // total/metode baru (cermin updateSale web).
             await adjustSaleCashMovement(tx, {
               invoiceNumber: existing.invoiceNumber,
+              saleId: id,
               newCashInAmount:
                 newPaymentMethod === PaymentMethod.CREDIT
                   ? effectivePaid - preservedPaid
                   : totals.grandTotal,
               userId: actorId,
             });
+
+            // Round 2 P5 (a): sesuaikan poin loyalitas dengan total/
+            // metode/customer baru (cermin updateSale web). Dijepit di 0
+            // oleh adjustCustomerPoints.
+            if (existing.customerId === newCustomerId) {
+              await adjustCustomerPoints(
+                tx,
+                newCustomerId,
+                newPointsEarned - oldPointsEarned
+              );
+            } else {
+              await adjustCustomerPoints(tx, existing.customerId, -oldPointsEarned);
+              await adjustCustomerPoints(tx, newCustomerId, newPointsEarned);
+            }
           },
           { maxWait: 10000, timeout: 30000 }
         )
@@ -757,7 +831,11 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       success: true,
     });
 
-    return botOk(serializeSaleDetail(full));
+    const responseData = serializeSaleDetail(full);
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/sales/[id]", { ...body, id }, 200, responseData);
+    }
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_SALES_ID_PUT_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);
@@ -803,6 +881,24 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     } catch {
       // Body kosong / bukan JSON -> pakai alasan default.
     }
+
+    // Round 2 (P2) — idempotency: retry dengan kunci yang sama tidak
+    // menulis dua kali (replay / conflict / processing 409).
+    const idemKey = getIdempotencyKey(request, { id, reason });
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/sales/[id]", { id, reason })
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
 
     const sale = await prisma.sale.findUnique({
       where: { id },
@@ -862,7 +958,8 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 
     // Guard stok hantu (web): penjualan otomatis Surat Jalan TIDAK PERNAH
     // memotong stok, jadi membatalkannya tidak boleh mengembalikan stok.
-    const isAutoSale = !!sale.notes?.startsWith("Auto-Invoice DO:");
+    // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
+    const isAutoSale = sale.origin === "AUTO_DO";
     const restoreItems: Array<{
       productId: string;
       qtyPrimary: number;
@@ -965,6 +1062,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
           await reverseCashIn(tx, {
             invoiceNumber: sale.invoiceNumber,
             userId: actorId,
+            saleId: sale.id,
           });
 
           // FIX AUDIT (7 Des 2026, WEB-LOG-05): kembalikan poin
@@ -973,6 +1071,8 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
             customerId: sale.customerId,
             paymentMethod: sale.paymentMethod,
             grandTotal: Number(sale.grandTotal),
+            // Round 2 P5 (b): pakai poin tercatat, bukan tarif saat ini.
+            pointsEarned: sale.pointsEarned,
           });
 
           // Surat Jalan ikut CANCELLED bila ada.
@@ -1010,12 +1110,16 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       success: true,
     });
 
-    return botOk({
+    const responseData = {
       id: sale.id,
       invoiceNumber: sale.invoiceNumber,
       status: "CANCELLED",
       reason,
-    });
+    };
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/sales/[id]", { id, reason }, 200, responseData);
+    }
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_SALES_ID_DELETE_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);

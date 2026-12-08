@@ -23,6 +23,8 @@ import {
   recordCashIn,
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
+import { pointsEarnedForSale } from "@/lib/pure/points";
+import { nextInvoiceNumber } from "@/lib/pure/invoice-number";
 import {
   getIdempotencyKey,
   checkIdempotency,
@@ -100,16 +102,17 @@ function getWitaDatePrefix(date = new Date()): string {
 async function generateInvoiceNumber(
   tx: Prisma.TransactionClient
 ): Promise<string> {
-  const prefix = `INV-${getWitaDatePrefix()}`;
-  const lastSale = await tx.sale.findFirst({
-    where: { invoiceNumber: { startsWith: prefix } },
-    orderBy: { invoiceNumber: "desc" },
+  // Round 2 P5 (e, WEB-QLT-04): urutan NUMERIK, bukan leksikal
+  // (lihat generateInvoiceNumber web di sale.actions.ts).
+  const datePrefix = getWitaDatePrefix();
+  const todays = await tx.sale.findMany({
+    where: { invoiceNumber: { startsWith: `INV-${datePrefix}` } },
     select: { invoiceNumber: true },
   });
-  const nextNum = lastSale
-    ? parseInt(lastSale.invoiceNumber.split("-").pop() || "0", 10) + 1
-    : 1;
-  return `${prefix}-${String(nextNum).padStart(4, "0")}`;
+  return nextInvoiceNumber(
+    todays.map((s: { invoiceNumber: string }) => s.invoiceNumber),
+    datePrefix
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -677,12 +680,27 @@ export async function POST(request: NextRequest) {
 
             const invoiceNumber = await generateInvoiceNumber(tx);
 
+            // Poin loyalitas (Round 2 P5b): hitung DI SINI supaya bisa
+            // disimpan di Sale.pointsEarned. Syarat & rumus sama seperti
+            // createSale (PKG-A #6).
+            const pointsSetting = await tx.storeSetting.findFirst({
+              select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+            });
+            const earned = pointsEarnedForSale({
+              paymentMethod: paymentMethod as PaymentMethod,
+              customerType: customer.type,
+              grandTotal: totals.grandTotal,
+              pointsEnabled: pointsSetting?.pointsEnabled ?? true,
+              rate: pointsSetting?.pointsRupiahPerPoint ?? 10000,
+            });
+
             const newSale = await tx.sale.create({
               data: {
                 invoiceNumber,
                 customerId: customer.id,
                 cashierId: actorId,
                 salesmanId: salesmanId || null,
+                pointsEarned: earned,
                 totalAmount: prepared.totalAmount,
                 discount: totals.discount,
                 tax: totals.tax,
@@ -690,6 +708,8 @@ export async function POST(request: NextRequest) {
                 paymentMethod: paymentMethod as PaymentMethod,
                 paidAmount,
                 changeAmount,
+                // Round 2 P5 (d, WEB-LOG-10): asal eksplisit.
+                origin: "MANUAL",
                 status:
                   paymentMethod === "CREDIT" &&
                   paidAmount < totals.grandTotal
@@ -734,13 +754,14 @@ export async function POST(request: NextRequest) {
             }
 
             // Catat kas masuk (CREDIT: sebesar yang dibayar; lainnya: grandTotal).
-            // Deskripsi HARUS persis "Penjualan <nomor>" supaya reverseCashIn
-            // saat pembatalan menemukannya (pola web).
+            // Round 2 P5 (c): tautan via saleId; description dipertahankan
+            // untuk tampilan & fallback baris lama.
             await recordCashIn(tx, {
               amount:
                 paymentMethod === "CREDIT" ? paidAmount : totals.grandTotal,
               description: `Penjualan ${invoiceNumber}`,
               userId: actorId,
+              saleId: newSale.id,
             });
 
             // Utang (CREDIT) — hanya kalau masih ada sisa (m-9).
@@ -767,26 +788,14 @@ export async function POST(request: NextRequest) {
 
             // Poin loyalitas — HANYA bila lunas non-CREDIT, bukan UMUM,
             // grandTotal > 0 (persis createSale; Umum & CREDIT tidak dapat poin).
-            if (
-              paymentMethod !== "CREDIT" &&
-              customer.type !== "UMUM" &&
-              totals.grandTotal > 0
-            ) {
-              const setting = await tx.storeSetting.findFirst({
-                select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+            // Berikan poin yang sudah dihitung di atas (dan sudah
+            // disimpan di Sale.pointsEarned).
+            if (earned > 0) {
+              await tx.customer.update({
+                where: { id: customer.id },
+                data: { points: { increment: earned } },
               });
-              const pointsEnabled = setting?.pointsEnabled ?? true;
-              const rate = setting?.pointsRupiahPerPoint ?? 10000;
-              if (pointsEnabled && rate > 0) {
-                const earned = Math.floor(totals.grandTotal / rate);
-                if (earned > 0) {
-                  await tx.customer.update({
-                    where: { id: customer.id },
-                    data: { points: { increment: earned } },
-                  });
-                  pointsEarned = earned;
-                }
-              }
+              pointsEarned = earned;
             }
 
             return newSale.id;

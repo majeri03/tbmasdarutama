@@ -1,5 +1,30 @@
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+// Round 2 (P1): logika murni tinggal di src/lib/pure/* dan diuji Vitest.
+// Modul ini mengimpor ulang & mengekspor ulangnya supaya pemanggil lama
+// (pos.actions, sale.actions, route bot, dst.) tidak berubah.
+import { primaryQuantityOrThrow } from "@/lib/pure/checkout";
+import { debtPaymentCashDetails } from "@/lib/pure/debt-cash";
+import {
+  validateDeliveryMaps,
+  subtractSaleQuantitiesPure,
+} from "@/lib/pure/delivery-reconciliation";
+import { pointsEarnedForSale } from "@/lib/pure/points";
+export {
+  toPrimaryQuantity,
+  primaryQuantityOrThrow,
+  prepareCheckoutItems,
+  computeGrandTotal,
+  validatePaymentAndChange,
+} from "@/lib/pure/checkout";
+export type {
+  CheckoutUnit,
+  CheckoutProduct,
+  PreparedCheckoutItem,
+} from "@/lib/pure/checkout";
+// Import tipe lokal supaya anotasi di file ini tetap terketik
+// (re-export di atas tidak membawa nama ke scope lokal).
+import type { CheckoutProduct } from "@/lib/pure/checkout";
 
 /**
  * Aturan satuan & checkout — FIX QA Nov 2026 (B-1, B-2, B-3, B-5, M-1, M-7, M-8).
@@ -19,46 +44,7 @@ import prisma from "@/lib/prisma";
  *   Kalau mau jual eceran pecahan (10 Kg), butuh migrasi currentStock ke Decimal.
  */
 
-export type CheckoutUnit = {
-  id: string;
-  unitId: string;
-  conversionValue: number;
-  sellPrice: number;
-  isPrimary: boolean;
-};
 
-export type CheckoutProduct = {
-  id: string;
-  name: string;
-  code: string;
-  currentStock: number;
-  productUnits: CheckoutUnit[];
-};
-
-/** Jumlah dalam satuan utama, atau null kalau hasilnya pecahan. */
-export function toPrimaryQuantity(quantity: number, conversionValue: number): number | null {
-  const conv = Number(conversionValue) || 1;
-  if (quantity % conv !== 0) return null;
-  return quantity / conv;
-}
-
-export function primaryQuantityOrThrow(args: {
-  quantity: number;
-  conversionValue: number;
-  productName: string;
-  unitName: string;
-}): number {
-  const result = toPrimaryQuantity(args.quantity, args.conversionValue);
-  if (result === null) {
-    const conv = Number(args.conversionValue) || 1;
-    throw new Error(
-      `Jumlah ${args.quantity} ${args.unitName} untuk ${args.productName} = ${
-        args.quantity / conv
-      } satuan utama — stok dihitung per satuan utama dan tidak bisa pecahan. Jual dalam kelipatan ${conv} ${args.unitName} (= 1 satuan utama).`
-    );
-  }
-  return result;
-}
 
 /** Muat produk + satuannya untuk checkout (dipakai POS & penjualan manual). */
 export async function loadCheckoutProducts(productIds: string[]): Promise<CheckoutProduct[]> {
@@ -96,16 +82,6 @@ export async function loadUnitNames(): Promise<Map<string, string>> {
   return new Map(units.map((u) => [u.id, u.name]));
 }
 
-export type PreparedCheckoutItem = {
-  productId: string;
-  unitId: string;
-  productUnitId: string;
-  quantity: number;
-  qtyPrimary: number;
-  unitPrice: number;
-  discount: number;
-  subtotal: number;
-};
 
 /**
  * Validasi & hitung ulang item checkout dari harga master (M-1, M-8, M-30):
@@ -114,50 +90,6 @@ export type PreparedCheckoutItem = {
  * - diskon per item dibatasi maksimal = harga kotor item (tidak boleh negatif)
  * - jumlah dikonversi ke satuan utama (dibagi, harus bulat)
  */
-export function prepareCheckoutItems(
-  items: Array<{ productId: string; productUnitId: string; quantity: number; discount?: number }>,
-  products: CheckoutProduct[],
-  unitNames: Map<string, string>
-): { lines: PreparedCheckoutItem[]; qtyPrimaryByProduct: Map<string, number>; totalAmount: number } {
-  const productMap = new Map(products.map((p) => [p.id, p]));
-  const lines: PreparedCheckoutItem[] = [];
-  const qtyPrimaryByProduct = new Map<string, number>();
-  let totalAmount = 0;
-
-  for (const item of items) {
-    const product = productMap.get(item.productId);
-    if (!product) throw new Error(`Produk tidak ditemukan: ${item.productId}`);
-    const pu = product.productUnits.find((u) => u.id === item.productUnitId);
-    if (!pu) {
-      throw new Error(`Satuan tidak valid untuk produk ${product.name}. Pilih satuan dari daftar produk tersebut.`);
-    }
-    const unitName = unitNames.get(pu.unitId) || "satuan";
-    const qtyPrimary = primaryQuantityOrThrow({
-      quantity: item.quantity,
-      conversionValue: pu.conversionValue,
-      productName: product.name,
-      unitName,
-    });
-    const unitPrice = Number(pu.sellPrice ?? 0);
-    const gross = unitPrice * item.quantity;
-    const discount = Math.min(Math.max(item.discount ?? 0, 0), gross);
-    const subtotal = gross - discount;
-    lines.push({
-      productId: item.productId,
-      unitId: pu.unitId,
-      productUnitId: item.productUnitId,
-      quantity: item.quantity,
-      qtyPrimary,
-      unitPrice,
-      discount,
-      subtotal,
-    });
-    qtyPrimaryByProduct.set(item.productId, (qtyPrimaryByProduct.get(item.productId) ?? 0) + qtyPrimary);
-    totalAmount += subtotal;
-  }
-
-  return { lines, qtyPrimaryByProduct, totalAmount };
-}
 
 /** Hitung grand total dari total item (diskon total & pajak dibatasi supaya tidak negatif). */
 // BUG #23 (batch 1b): diskon & pajak dibulatkan SEKALI ke rupiah bulat
@@ -167,11 +99,6 @@ export function prepareCheckoutItems(
 // dari total. Ini pengaman server-side untuk POS (createPosTransaction)
 // maupun penjualan manual (createSale/updateSale): nilai yang tersimpan
 // selalu rupiah bulat dan total = subtotal - diskon + pajak.
-export function computeGrandTotal(totalAmount: number, discount: number, tax: number): { discount: number; tax: number; grandTotal: number } {
-  const safeDiscount = Math.round(Math.min(Math.max(discount, 0), totalAmount));
-  const safeTax = Math.round(Math.max(tax, 0));
-  return { discount: safeDiscount, tax: safeTax, grandTotal: Math.round(totalAmount - safeDiscount + safeTax) };
-}
 
 /**
  * Validasi pembayaran (B-3): dipakai POS & penjualan manual.
@@ -179,23 +106,6 @@ export function computeGrandTotal(totalAmount: number, discount: number, tax: nu
  * - Non-CREDIT (tunai/transfer/QRIS/kartu) harus lunas (paid >= grandTotal)
  * - CREDIT tidak boleh bayar lebih (paid > grandTotal = sisa hutang negatif)
  */
-export function validatePaymentAndChange(args: {
-  paymentMethod: string;
-  customerType?: string | null;
-  grandTotal: number;
-  paidAmount: number;
-}): { changeAmount: number } {
-  if (args.paymentMethod === "CREDIT" && args.customerType === "UMUM") {
-    throw new Error("Pembayaran CREDIT tidak tersedia untuk Pelanggan Umum. Pilih pelanggan terdaftar atau bayar tunai.");
-  }
-  if (args.paymentMethod !== "CREDIT" && args.paidAmount < args.grandTotal) {
-    throw new Error("Jumlah bayar kurang dari total. Untuk tunai/transfer/QRIS/kartu, pembayaran harus lunas.");
-  }
-  if (args.paymentMethod === "CREDIT" && args.paidAmount > args.grandTotal) {
-    throw new Error("Jumlah bayar melebihi total. Kelebihan bayar tidak bisa dicatat sebagai hutang negatif.");
-  }
-  return { changeAmount: args.paymentMethod === "CREDIT" ? 0 : args.paidAmount - args.grandTotal };
-}
 
 /**
  * Kurangi stok secara atomik: hanya berhasil kalau stok saat ini masih cukup
@@ -224,6 +134,68 @@ export async function decrementStockOrThrow(
   if (!ok) {
     throw new Error(`Stok ${productName} tidak cukup atau berubah saat transaksi diproses. Coba lagi.`);
   }
+}
+
+/**
+ * FIX AUDIT (round 2, WEB-LOG-04) — penyesuaian stok atomik.
+ *
+ * Masalah lama: `createStockAdjustment`, `deleteStockMovement`, dan
+ * bot `stock/adjust` membaca stok lalu menulis stok baru di dalam
+ * transaksi Read Committed (default Prisma). Dua adjustment bersamaan
+ * bisa membaca nilai yang sama dan saling menimpa (lost update) —
+ * komentar M-5 lama mengklaim transaksi menyelesaikan masalah, itu
+ * TIDAK BENAR di Read Committed. Pola yang dipakai penjualan
+ * (`atomicDecrementStock`, updateMany bersyarat) adalah pola yang
+ * benar, jadi penyesuaian memakai pola yang sama:
+ *
+ * - `applyConditionalStockUpdate`: updateMany dengan
+ *   `where: { id, currentStock: <nilai yang baru dibaca> }`. Kalau
+ *   count 0, stok berubah di tengah jalan -> lempar STOCK_CONFLICT.
+ * - `runWithStockConflictRetry`: ulangi seluruh transaksi (baca
+ *   ulang dari DB, hitung ulang, tulis ulang) maksimal 3x bila kena
+ *   STOCK_CONFLICT. Error lain langsung dilempar, tidak diulang.
+ *
+ * Dipakai di: bot `stock/adjust`, `createStockAdjustment`,
+ * `deleteStockMovement`. Diuji tanpa DB di
+ * `src/lib/utils/stock-adjustment-atomic.test.ts` (fake tx dengan
+ * semantik updateMany bersyarat + simulasi dua adjustment bersamaan).
+ */
+export const STOCK_CONFLICT = "STOCK_CONFLICT";
+
+export async function applyConditionalStockUpdate(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  expectedCurrentStock: number,
+  newStock: number
+): Promise<void> {
+  const updated = await tx.product.updateMany({
+    where: { id: productId, currentStock: expectedCurrentStock },
+    data: { currentStock: newStock },
+  });
+  if (updated.count !== 1) throw new Error(STOCK_CONFLICT);
+}
+
+export async function runWithStockConflictRetry<T>(
+  fn: () => Promise<T>,
+  maxAttempts = 3
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === STOCK_CONFLICT &&
+        attempt < maxAttempts - 1
+      ) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
 }
 
 export type DeliveryReconciliationItem = {
@@ -332,19 +304,8 @@ export async function validateDeliveryItemsAgainstSale(
     aggregateSalePrimaryByProduct(db, saleId),
     aggregatePrimaryByProduct(db, items),
   ]);
-  for (const [productId, need] of doQty.entries()) {
-    const sold = saleQty.get(productId);
-    if (!sold) {
-      throw new Error(
-        `Item surat jalan "${need.name}" tidak ada di penjualan ini. Surat jalan hanya boleh berisi barang yang ada di penjualan.`
-      );
-    }
-    if (need.qtyPrimary > sold.qtyPrimary) {
-      throw new Error(
-        `Jumlah "${need.name}" di surat jalan (${need.qtyPrimary} satuan utama) melebihi penjualan (${sold.qtyPrimary} satuan utama).`
-      );
-    }
-  }
+  // Perbandingan murni diuji di src/lib/pure/delivery-reconciliation.test.ts.
+  validateDeliveryMaps(saleQty, doQty);
 }
 
 export async function subtractSaleQuantities(
@@ -353,11 +314,8 @@ export async function subtractSaleQuantities(
   needByProduct: Map<string, { qtyPrimary: number; name: string }>
 ): Promise<void> {
   const saleQty = await aggregateSalePrimaryByProduct(db, saleId);
-  for (const [productId, need] of needByProduct.entries()) {
-    const diff = need.qtyPrimary - (saleQty.get(productId)?.qtyPrimary ?? 0);
-    if (diff <= 0) needByProduct.delete(productId);
-    else need.qtyPrimary = diff;
-  }
+  // Pengurangan murni diuji di src/lib/pure/delivery-reconciliation.test.ts.
+  subtractSaleQuantitiesPure(needByProduct, saleQty);
 }
 
 /** Nomor hutang pelanggan (dipakai POS & penjualan manual; retry di luar menangani tabrakan). */
@@ -403,7 +361,7 @@ export async function withUniqueRetry<T>(fn: () => Promise<T>, maxAttempts = 4):
 /** Catat kas masuk dari penjualan (M-7 — dulu checkout tidak pernah mencatat kas). */
 export async function recordCashIn(
   tx: Prisma.TransactionClient,
-  args: { amount: number; description: string; userId: string }
+  args: { amount: number; description: string; userId: string; saleId?: string | null }
 ): Promise<void> {
   if (args.amount <= 0) return;
   await tx.cashMovement.create({
@@ -413,6 +371,8 @@ export async function recordCashIn(
       description: args.description,
       category: "Penjualan",
       userId: args.userId,
+      // Round 2 P5 (c): tautan eksplisit ke penjualan.
+      saleId: args.saleId ?? null,
     },
   });
 }
@@ -441,23 +401,15 @@ export async function recordDebtPaymentCash(
     userId: string;
   }
 ): Promise<void> {
-  if (args.amount <= 0) return;
-  const isCustomer = args.kind === "customer";
-  const baseCategory = isCustomer
-    ? "Pelunasan Piutang"
-    : "Pembayaran Utang Supplier";
-  const category =
-    args.paymentMethod === "CASH"
-      ? baseCategory
-      : `${baseCategory} (${args.paymentMethod})`;
+  // Pemetaan murni diuji di src/lib/pure/debt-cash.test.ts.
+  const details = debtPaymentCashDetails(args);
+  if (!details) return;
   await tx.cashMovement.create({
     data: {
-      type: isCustomer ? "IN" : "OUT",
+      type: details.type,
       amount: args.amount,
-      description: isCustomer
-        ? `Pelunasan piutang ${args.debtNumber} (${args.paymentNumber})`
-        : `Pembayaran utang supplier ${args.debtNumber} (${args.paymentNumber})`,
-      category,
+      description: details.description,
+      category: details.category,
       userId: args.userId,
     },
   });
@@ -466,44 +418,80 @@ export async function recordDebtPaymentCash(
 /**
  * FIX AUDIT (7 Des 2026, WEB-LOG-05) — kembalikan poin loyalitas saat
  * penjualan dibatalkan.
- * Poin hanya pernah didapat bila SEMUA syarat create terpenuhi (cermin
- * createSale / POS / bot sales): pembayaran BUKAN CREDIT, customer BUKAN
- * UMUM, grandTotal > 0, poin aktif, rate > 0. Jumlahnya dihitung ulang
- * dengan rumus yang sama (floor(grandTotal / rate)) — poin TIDAK PERNAH
- * disimpan per-sale, jadi dipakai rate SAAT INI; kalau admin mengubah
- * rate antara create dan cancel, selisihnya ikut rate baru (catatan ini
- * juga berlaku untuk seluruh riwayat poin lama).
- * Pengurangan dijepit di 0: kalau sisa poin customer sudah lebih kecil
- * dari yang didapat (mis. sebagian sudah dipakai), habiskan saja
- * sisanya — poin tidak boleh negatif.
+ * Round 2 P5 (b): jumlah poin yang dikembalikan diambil dari
+ * `args.pointsEarned` (= Sale.pointsEarned, tercatat saat penjualan
+ * dibuat) — tarif saat ini TIDAK relevan lagi. Kalau tidak ada
+ * (penjualan lama, sebelum kolom ini ada), hitung ulang dari
+ * grandTotal + tarif saat ini (perilaku lama; perkiraan, karena tarif
+ * saat create tidak tercatat). Poin hanya pernah didapat bila SEMUA
+ * syarat create terpenuhi: pembayaran BUKAN CREDIT, customer BUKAN
+ * UMUM, grandTotal > 0, poin aktif, rate > 0.
+ * Pengurangan dijepit di 0 (lihat adjustCustomerPoints).
  */
 export async function reverseSalePoints(
   tx: Prisma.TransactionClient,
-  args: { customerId: string | null; paymentMethod: string; grandTotal: number }
+  args: {
+    customerId: string | null;
+    paymentMethod: string;
+    grandTotal: number;
+    /** Poin tercatat saat penjualan dibuat (Sale.pointsEarned). */
+    pointsEarned?: number | null;
+  }
 ): Promise<void> {
   if (!args.customerId) return;
-  if (args.paymentMethod === "CREDIT") return;
-  if (args.grandTotal <= 0) return;
   const customer = await tx.customer.findUnique({
     where: { id: args.customerId },
     select: { type: true },
   });
-  if (!customer || customer.type === "UMUM") return;
-  const setting = await tx.storeSetting.findFirst({
-    select: { pointsEnabled: true, pointsRupiahPerPoint: true },
-  });
-  const pointsEnabled = setting?.pointsEnabled ?? true;
-  const rate = setting?.pointsRupiahPerPoint ?? 10000;
-  if (!pointsEnabled || rate <= 0) return;
-  const pointsEarned = Math.floor(args.grandTotal / rate);
+  if (!customer) return;
+  let pointsEarned = args.pointsEarned ?? 0;
+  if (pointsEarned <= 0) {
+    // Fallback penjualan lama: hitung ulang (perilaku lama).
+    const setting = await tx.storeSetting.findFirst({
+      select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+    });
+    const pointsEnabled = setting?.pointsEnabled ?? true;
+    const rate = setting?.pointsRupiahPerPoint ?? 10000;
+    // Rumus & syarat murni diuji di src/lib/pure/points.test.ts.
+    pointsEarned = pointsEarnedForSale({
+      paymentMethod: args.paymentMethod,
+      customerType: customer.type,
+      grandTotal: args.grandTotal,
+      pointsEnabled,
+      rate,
+    });
+  }
   if (pointsEarned <= 0) return;
+  await adjustCustomerPoints(tx, args.customerId, -pointsEarned);
+}
+
+/**
+ * Round 2 P5 (a) — terapkan selisih poin ke customer, dijepit di 0.
+ * delta > 0: tambah poin; delta < 0: kurangi poin (kalau sisa poin
+ * customer lebih kecil dari yang harus dikurangi — mis. sebagian sudah
+ * dipakai — habiskan sisanya; poin tidak boleh negatif).
+ */
+export async function adjustCustomerPoints(
+  tx: Prisma.TransactionClient,
+  customerId: string | null,
+  delta: number
+): Promise<void> {
+  if (!customerId || delta === 0) return;
+  if (delta > 0) {
+    await tx.customer.update({
+      where: { id: customerId },
+      data: { points: { increment: delta } },
+    });
+    return;
+  }
+  const take = -delta;
   const deducted = await tx.customer.updateMany({
-    where: { id: args.customerId, points: { gte: pointsEarned } },
-    data: { points: { decrement: pointsEarned } },
+    where: { id: customerId, points: { gte: take } },
+    data: { points: { decrement: take } },
   });
   if (deducted.count === 0) {
     await tx.customer.update({
-      where: { id: args.customerId },
+      where: { id: customerId },
       data: { points: 0 },
     });
   }
@@ -515,20 +503,34 @@ export async function reverseSalePoints(
  * Jumlah kas dari penjualan itu sendiri (bukan cicilan — cicilan punya
  * baris kas sendiri sejak WEB-LOG-01): non-CREDIT = grandTotal baru;
  * CREDIT = bagian yang dibayar di kasir (effectivePaid − preservedPaid).
- * Baris kas asli dicari lewat deskripsi "Penjualan <invoice>" (pola
- * yang sama dipakai reverseCashIn): jumlahnya DIUBAH ke nilai baru,
- * bukan ditambah baris penyesuai — supaya pembatalan sesudah edit tetap
- * membalik jumlah yang benar via reverseCashIn. Bila belum ada baris
- * dan nilainya > 0, dibuat; bila nilainya 0, baris lama dihapus (tidak
- * ada lagi uang tunai dari penjualan ini).
+ * Round 2 P5 (c): baris kas asli dicari lewat `saleId` dulu; hanya
+ * bila tidak ketemu (baris lama, sebelum kolom saleId ada) fallback ke
+ * deskripsi "Penjualan <invoice>" + log peringatan. Jumlahnya DIUBAH
+ * ke nilai baru, bukan ditambah baris penyesuai — supaya pembatalan
+ * sesudah edit tetap membalik jumlah yang benar via reverseCashIn.
+ * Bila belum ada baris dan nilainya > 0, dibuat; bila nilainya 0,
+ * baris lama dihapus (tidak ada lagi uang tunai dari penjualan ini).
  */
 export async function adjustSaleCashMovement(
   tx: Prisma.TransactionClient,
-  args: { invoiceNumber: string; newCashInAmount: number; userId: string }
+  args: { invoiceNumber: string; newCashInAmount: number; userId: string; saleId?: string | null }
 ): Promise<void> {
-  const original = await tx.cashMovement.findFirst({
-    where: { description: `Penjualan ${args.invoiceNumber}`, type: "IN" },
-  });
+  let original = null;
+  if (args.saleId) {
+    original = await tx.cashMovement.findFirst({
+      where: { saleId: args.saleId, type: "IN" },
+    });
+  }
+  if (!original) {
+    original = await tx.cashMovement.findFirst({
+      where: { description: `Penjualan ${args.invoiceNumber}`, type: "IN" },
+    });
+    if (original && args.saleId) {
+      console.warn(
+        `[CASH_REF_FALLBACK] adjustSaleCashMovement: baris kas ${original.id} (${args.invoiceNumber}) ditemukan via description — saleId belum terisi (baris lama).`
+      );
+    }
+  }
   if (args.newCashInAmount <= 0) {
     if (original) {
       await tx.cashMovement.delete({ where: { id: original.id } });
@@ -551,20 +553,49 @@ export async function adjustSaleCashMovement(
       description: `Penjualan ${args.invoiceNumber}`,
       category: "Penjualan",
       userId: args.userId,
+      saleId: args.saleId ?? null,
     },
   });
 }
+/**
+ * Round 2 P5 (c) — balik kas masuk penjualan via `saleId` dulu;
+ * fallback ke deskripsi "Penjualan <invoice>" hanya untuk baris lama
+ * (belum terisi saleId) + log peringatan. Baris OUT pembatalan ikut
+ * menyimpan saleId, supaya pembatalan kedua kalinya terdeteksi via
+ * saleId juga (bukan hanya via description).
+ */
 export async function reverseCashIn(
   tx: Prisma.TransactionClient,
-  args: { invoiceNumber: string; userId: string }
+  args: { invoiceNumber: string; userId: string; saleId?: string | null }
 ): Promise<void> {
-  const original = await tx.cashMovement.findFirst({
-    where: { description: `Penjualan ${args.invoiceNumber}`, type: "IN" },
-  });
+  let original = null;
+  if (args.saleId) {
+    original = await tx.cashMovement.findFirst({
+      where: { saleId: args.saleId, type: "IN" },
+    });
+  }
+  if (!original) {
+    original = await tx.cashMovement.findFirst({
+      where: { description: `Penjualan ${args.invoiceNumber}`, type: "IN" },
+    });
+    if (original && args.saleId) {
+      console.warn(
+        `[CASH_REF_FALLBACK] reverseCashIn: baris kas ${original.id} (${args.invoiceNumber}) ditemukan via description — saleId belum terisi (baris lama).`
+      );
+    }
+  }
   if (!original) return;
-  const already = await tx.cashMovement.findFirst({
-    where: { description: `Pembatalan ${args.invoiceNumber}`, type: "OUT" },
-  });
+  let already = null;
+  if (args.saleId) {
+    already = await tx.cashMovement.findFirst({
+      where: { saleId: args.saleId, type: "OUT" },
+    });
+  }
+  if (!already) {
+    already = await tx.cashMovement.findFirst({
+      where: { description: `Pembatalan ${args.invoiceNumber}`, type: "OUT" },
+    });
+  }
   if (already) return;
   await tx.cashMovement.create({
     data: {
@@ -573,6 +604,7 @@ export async function reverseCashIn(
       description: `Pembatalan ${args.invoiceNumber}`,
       category: "Penjualan",
       userId: args.userId,
+      saleId: args.saleId ?? null,
     },
   });
 }

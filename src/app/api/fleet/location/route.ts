@@ -9,6 +9,7 @@ import {
   validationErrorResponse,
 } from "@/lib/utils/api";
 import { hasMinimumRole } from "@/lib/utils/role";
+import { updateVehicleLocationThrottled } from "@/lib/utils/fleet-location";
 
 /**
  * POST /api/fleet/location
@@ -103,23 +104,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // PENTEST FIX (M22): batasi frekuensi — maks 1x per 10 detik.
-    if (vehicle.lastLocationAt) {
-      const sinceLast = now.getTime() - vehicle.lastLocationAt.getTime();
-      if (sinceLast >= 0 && sinceLast < LOCATION_MIN_INTERVAL_MS) {
-        return errorResponse("Terlalu cepat — kirim lokasi berikutnya setelah 10 detik.", 429);
-      }
+    // Round 2 P5 (f, WEB-SEC-09): batasi frekuensi — maks 1x per 10 detik.
+    // Throttle ATOMIK (lihat fleet-location.ts): cek interval + tulis
+    // lokasi dalam satu updateMany bersyarat. Dua request bersamaan
+    // tidak bisa sama-sama lolos — yang kalah mendapat 429.
+    const outcome = await updateVehicleLocationThrottled(prisma, {
+      vehicleId,
+      latitude: lat,
+      longitude: lng,
+      address: address || vehicle.address,
+      locationAt,
+      minIntervalMs: LOCATION_MIN_INTERVAL_MS,
+      now,
+    });
+    if (outcome === "not-found") {
+      return errorResponse("Armada sudah tidak aktif.", 404);
+    }
+    if (outcome === "too-fast") {
+      return errorResponse("Terlalu cepat — kirim lokasi berikutnya setelah 10 detik.", 429);
     }
 
-    const updated = await prisma.fleetVehicle.update({
+    const updated = await prisma.fleetVehicle.findUnique({
       where: { id: vehicleId },
-      data: {
-        latitude: lat,
-        longitude: lng,
-        address: address || vehicle.address,
-        lastLocationAt: locationAt,
-      },
     });
+    if (!updated) {
+      return errorResponse("Armada tidak ditemukan.", 404);
+    }
 
     return successResponse(
       {

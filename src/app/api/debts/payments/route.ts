@@ -9,6 +9,12 @@ import {
 } from "@/lib/utils/api";
 import { addCustomerDebtPayment } from "@/lib/actions/customer-debt.actions";
 import { addSupplierDebtPayment } from "@/lib/actions/supplier-debt.actions";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotentWebResponse,
+  replayIdempotentWebResponse,
+} from "@/lib/bot-idempotency";
 import { hasMinimumRole } from "@/lib/utils/role";
 
 /**
@@ -35,6 +41,25 @@ export async function POST(request: NextRequest) {
     if (!hasMinimumRole(session, "ADMIN")) return forbiddenResponse();
 
     const body = await request.json();
+
+    // Round 2 (P2) — dedupe server untuk retry (APK-LOG-01). Replay
+    // tidak menjalankan action lagi (tidak ada pembayaran/notifikasi ganda).
+    const idemKey = getIdempotencyKey(request, body);
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/debts/payments", body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentWebResponse(idem);
+    if (idem?.kind === "conflict")
+      return errorResponse(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return errorResponse(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+
     const { type, ...paymentData } = body;
 
     // Validasi tipe pembayaran
@@ -62,6 +87,17 @@ export async function POST(request: NextRequest) {
 
     if (!result.success) {
       return errorResponse(result.error || "Gagal mencatat pembayaran.", 400);
+    }
+
+    if (idemKey) {
+      await saveIdempotentWebResponse(
+        idemKey,
+        "/api/debts/payments",
+        body,
+        201,
+        result.data,
+        result.message
+      );
     }
 
     // Kirim notifikasi saat cicilan/pelunasan berhasil.

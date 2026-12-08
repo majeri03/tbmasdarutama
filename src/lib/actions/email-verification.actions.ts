@@ -67,6 +67,56 @@ function otpEquals(inputHash: string, storedHash: string): boolean {
   return timingSafeEqual(Buffer.from(inputHash, "utf8"), Buffer.from(storedHash, "utf8"));
 }
 
+/** Bentuk client minimal untuk recordWrongOtpAttempt (supaya bisa diuji
+ *  dengan fake client tanpa DB). */
+export type OtpTokenClient = {
+  emailVerificationToken: {
+    updateMany: (args: {
+      where: { id: string; attempts: { lt: number } };
+      data: { attempts: { increment: number } };
+    }) => Promise<{ count: number }>;
+    findUnique: (args: {
+      where: { id: string };
+      select: { attempts: true };
+    }) => Promise<{ attempts: number } | null>;
+    delete: (args: { where: { id: string } }) => Promise<unknown>;
+  };
+};
+
+/**
+ * Round 2 P5 (f, WEB-SEC-09) — catat satu tebakan OTP yang salah
+ * secara ATOMIK.
+ * Masalah lama: cek `attempts >= MAX` lalu `update increment` tanpa
+ * syarat — N tebakan salah bersamaan semuanya lolos cek (membaca
+ * attempts yang sama), jadi penyerang mendapat N tebakan untuk harga
+ * MAX. Sekarang increment HANYA berhasil bila attempts masih < MAX
+ * (updateMany bersyarat + cek count): dari N tebakan bersamaan, hanya
+ * yang kebagian slot yang dihitung; sisanya "exhausted" tanpa sempat
+ * dievaluasi. Bila increment ini membuat attempts mencapai MAX, token
+ * dihapus (perilaku lama).
+ * Mengembalikan "counted" (tebakan dihitung) atau "exhausted" (jatah
+ * habis — pemanggil menjawab pesan gagal generik yang sama).
+ */
+export async function recordWrongOtpAttempt(
+  client: OtpTokenClient,
+  tokenId: string,
+  maxAttempts: number = OTP_MAX_ATTEMPTS
+): Promise<"counted" | "exhausted"> {
+  const claimed = await client.emailVerificationToken.updateMany({
+    where: { id: tokenId, attempts: { lt: maxAttempts } },
+    data: { attempts: { increment: 1 } },
+  });
+  if (claimed.count === 0) return "exhausted";
+  const current = await client.emailVerificationToken.findUnique({
+    where: { id: tokenId },
+    select: { attempts: true },
+  });
+  if (current && current.attempts >= maxAttempts) {
+    await client.emailVerificationToken.delete({ where: { id: tokenId } });
+  }
+  return "counted";
+}
+
 //   VERIFIKASI KODE OTP (halaman publik /verify-email)
 export async function verifyEmailOtp(
   email: string,
@@ -129,15 +179,8 @@ export async function verifyEmailOtp(
     }
 
     if (!otpEquals(hashOtp(code), token.otpHash)) {
-      const updated = await prisma.emailVerificationToken.update({
-        where: { id: token.id },
-        data: { attempts: { increment: 1 } },
-        select: { attempts: true },
-      });
-      if (updated.attempts >= OTP_MAX_ATTEMPTS) {
-        await prisma.emailVerificationToken.delete({ where: { id: token.id } });
-        return { success: false, error: VERIFY_INVALID_MESSAGE };
-      }
+      // Round 2 P5 (f): klaim atomik — lihat recordWrongOtpAttempt.
+      await recordWrongOtpAttempt(prisma, token.id);
       return { success: false, error: VERIFY_INVALID_MESSAGE };
     }
 

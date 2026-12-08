@@ -390,27 +390,38 @@ export function serializeBotData<T>(value: T): unknown {
 // Actor user untuk field createdById (bot tidak punya user id)
 // ---------------------------------------------------------------------------
 
+/** Email akun sistem BOT (dibuat migrasi 20261207190000_bot_system_user). */
+export const BOT_SYSTEM_USER_EMAIL = "bot@system.local";
+
 /**
- * Cari User SUPER_ADMIN AKTIF pertama (orderBy createdAt asc) dan
- * kembalikan id-nya. Dipakai WS-C/WS-D untuk field `createdById` yang
- * wajib di StockMovement / DeliveryOrder, karena bot tidak punya user id
- * (bot auth pakai kunci API, bukan login user).
+ * Kembalikan id akun sistem BOT. Dipakai WS-C/WS-D untuk field
+ * `createdById` yang wajib di StockMovement / DeliveryOrder, karena
+ * bot tidak punya user id (bot auth pakai kunci API, bukan login user).
  *
- * W4 (v2.9.4): filter `isActive: true` — SUPER_ADMIN yang sudah
- * dinonaktifkan tidak boleh lagi jadi actor tulis bot. Kalau tidak ada
- * SUPER_ADMIN aktif sama sekali -> null (route yang memanggil harus
- * balas 500 generik — jangan lanjutkan tulis tanpa createdById yang
- * valid). Sebelum W4, filter ini sengaja tidak dipakai (keputusan
- * terbuka WS-A); keputusan Fase 1: hanya SUPER_ADMIN aktif.
+ * Round 2 (WEB-LOG-07): DULU fungsi ini mengembalikan SUPER_ADMIN
+ * AKTIF pertama — jejak audit tidak bisa membedakan pemicu bot, dan
+ * bila tidak ada SUPER_ADMIN aktif, semua tulis bot gagal 500.
+ * Sekarang actor-nya akun sistem khusus (`bot@system.local`,
+ * isSystem=true, isActive=false sehingga TIDAK BISA login).
+ *
+ * Kalau akun sistem belum ada (migrasi belum dijalankan) -> null
+ * dengan pesan jelas di log server; route yang memanggil harus balas
+ * 500 generik — jangan lanjutkan tulis tanpa createdById yang valid,
+ * dan JANGAN PERNAH diam-diam jatuh kembali ke akun admin manusia.
  */
 export async function getBotActorUserId(): Promise<string | null> {
   try {
-    const admin = await prisma.user.findFirst({
-      where: { role: "SUPER_ADMIN", isActive: true },
-      orderBy: { createdAt: "asc" },
+    const botUser = await prisma.user.findFirst({
+      where: { isSystem: true, email: BOT_SYSTEM_USER_EMAIL },
       select: { id: true },
     });
-    return admin?.id ?? null;
+    if (botUser) return botUser.id;
+    console.error(
+      "[BOT_ACTOR_ERROR] Akun sistem BOT (bot@system.local) tidak ditemukan. " +
+        "Jalankan `npx prisma migrate deploy` (migrasi 20261207190000_bot_system_user) " +
+        "untuk membuatnya — tulis bot tidak boleh memakai akun admin manusia sebagai actor."
+    );
+    return null;
   } catch (error) {
     console.error("[BOT_ACTOR_ERROR]", error);
     return null;

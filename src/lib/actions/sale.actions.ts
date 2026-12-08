@@ -25,9 +25,12 @@ import {
   reverseCashIn,
   reverseSalePoints,
   adjustSaleCashMovement,
+  adjustCustomerPoints,
   primaryQuantityOrThrow,
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
+import { pointsEarnedForSale } from "@/lib/pure/points";
+import { nextInvoiceNumber } from "@/lib/pure/invoice-number";
 import {
   confirmR2File,
   deleteR2FileByUrl,
@@ -118,26 +121,22 @@ function getWitaDatePrefix(date = new Date()): string {
 async function generateInvoiceNumber(): Promise<string> {
   const datePrefix = getWitaDatePrefix();
 
-  const lastSale = await prisma.sale.findFirst({
+  // Round 2 P5 (e, WEB-QLT-04): JANGAN orderBy invoiceNumber desc —
+  // itu urutan LEKSIKAL dan salah di atas 9.999 invoice/hari
+  // ("INV-...-10000" < "INV-...-9999" secara leksikal). Ambil semua
+  // nomor hari ini, hitung suffix NUMERIK maksimum (pure, teruji).
+  const todays = await prisma.sale.findMany({
     where: {
       invoiceNumber: {
         startsWith: `INV-${datePrefix}`,
       },
     },
-    orderBy: { invoiceNumber: "desc" },
     select: { invoiceNumber: true },
   });
-
-  if (!lastSale) {
-    return `INV-${datePrefix}-0001`;
-  }
-
-  const lastNumber = parseInt(lastSale.invoiceNumber.split("-")[2]);
-  const newNumber = lastNumber + 1;
-  // FIX (22 Nov 2026): 4 digit seperti generator lain (DO, hutang). Format
-  // 3 digit memecah urutan string di atas 999 penjualan/hari ("999" >
-  // "1000") sehingga bisa tabrakan nomor. Nomor lama tidak diubah.
-  return `INV-${datePrefix}-${newNumber.toString().padStart(4, "0")}`;
+  return nextInvoiceNumber(
+    todays.map((s: { invoiceNumber: string }) => s.invoiceNumber),
+    datePrefix
+  );
 }
 
 export async function createSale(data: CreateSaleInput, externalSession?: AuthSession | null) {
@@ -249,6 +248,26 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
       const invoiceNumber = await generateInvoiceNumber();
 
       return prisma.$transaction(async (tx) => {
+        // A0. Poin loyalitas (Round 2 P5b): hitung DI SINI supaya bisa
+        // disimpan di Sale.pointsEarned (sumber kebenaran pembatalan/
+        // edit). Syarat & rumus sama seperti dulu (PKG-A #6): HANYA
+        // kalau poin aktif, pembayaran BUKAN CREDIT (lunas), customer
+        // BUKAN UMUM, dan grandTotal > 0; poin = floor(grandTotal /
+        // pointsRupiahPerPoint). Dihitung sekali, dipakai ulang di C2.
+        const pointsSetting = await tx.storeSetting.findFirst({
+          select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+        });
+        // Tidak ada baris pengaturan = pakai default schema (aktif, Rp 10.000/poin).
+        const pointsEarned = pointsEarnedForSale({
+          // as string: validated.* terinfer unknown bila tipe Prisma
+          // belum ter-generate; di runtime ini sudah string.
+          paymentMethod: validated.paymentMethod as string,
+          customerType: customer.type,
+          grandTotal: totals.grandTotal,
+          pointsEnabled: pointsSetting?.pointsEnabled ?? true,
+          rate: pointsSetting?.pointsRupiahPerPoint ?? 10000,
+        });
+
         // A. Create Sale + Sale Items (Nested Write - Lebih Cepat)
         const newSale = await tx.sale.create({
           data: {
@@ -262,6 +281,9 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
             paymentMethod: validated.paymentMethod,
             paidAmount: validated.paidAmount,
             changeAmount,
+            // Round 2 P5 (d, WEB-LOG-10): asal eksplisit.
+            origin: "MANUAL",
+            pointsEarned,
             status:
               validated.paymentMethod === PaymentMethod.CREDIT
                 ? validated.paidAmount >= totals.grandTotal
@@ -314,6 +336,8 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
           amount: validated.paymentMethod === PaymentMethod.CREDIT ? validated.paidAmount : totals.grandTotal,
           description: `Penjualan ${invoiceNumber}`,
           userId: userId,
+          // Round 2 P5 (c): tautan eksplisit ke penjualan.
+          saleId: newSale.id,
         });
 
         // C. Create Customer Debt (Jika Credit) — hanya kalau ada sisa hutang (m-9).
@@ -338,31 +362,13 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
           }
         }
 
-        // C2. Poin loyalitas (PKG-A, perbaikan 7 item #6): HANYA kalau
-        // SEMUA syarat terpenuhi — poin diaktifkan di pengaturan toko,
-        // pembayaran BUKAN CREDIT (lunas), customer BUKAN UMUM, dan
-        // grandTotal > 0. Poin = floor(grandTotal / pointsRupiahPerPoint).
-        // Umum tidak pernah dapat poin; CREDIT tidak dapat poin.
-        if (
-          validated.paymentMethod !== PaymentMethod.CREDIT &&
-          customer.type !== "UMUM" &&
-          totals.grandTotal > 0
-        ) {
-          const setting = await tx.storeSetting.findFirst({
-            select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+        // C2. Poin loyalitas: berikan poin yang sudah dihitung di A0
+        // (dan sudah disimpan di Sale.pointsEarned di atas).
+        if (pointsEarned > 0) {
+          await tx.customer.update({
+            where: { id: validated.customerId },
+            data: { points: { increment: pointsEarned } },
           });
-          // Tidak ada baris pengaturan = pakai default schema (aktif, Rp 10.000/poin).
-          const pointsEnabled = setting?.pointsEnabled ?? true;
-          const rate = setting?.pointsRupiahPerPoint ?? 10000;
-          if (pointsEnabled && rate > 0) {
-            const pointsEarned = Math.floor(totals.grandTotal / rate);
-            if (pointsEarned > 0) {
-              await tx.customer.update({
-                where: { id: validated.customerId },
-                data: { points: { increment: pointsEarned } },
-              });
-            }
-          }
         }
 
         return newSale;
@@ -510,6 +516,38 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
       ? Math.max(preservedPaid, validated.paidAmount)
       : validated.paidAmount;
 
+    // Round 2 P5 (a+b): poin lama vs poin baru. Dihitung di luar tx
+    // supaya bisa disimpan di data update sale (langkah B); penyesuaian
+    // poin ke customer tetap di dalam tx (langkah G).
+    const pointsSetting = await prisma.storeSetting.findFirst({
+      select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+    });
+    const pointsEnabled = pointsSetting?.pointsEnabled ?? true;
+    const pointsRate = pointsSetting?.pointsRupiahPerPoint ?? 10000;
+    const newPointsEarned = pointsEarnedForSale({
+      paymentMethod: validated.paymentMethod as string,
+      customerType: customer.type,
+      grandTotal: totals.grandTotal,
+      pointsEnabled,
+      rate: pointsRate,
+    });
+    // Poin lama: pakai yang tersimpan; penjualan lama (pointsEarned=0)
+    // dihitung ulang dari total/metode/customer lama (fallback).
+    let oldPointsEarned = Number(existingSale.pointsEarned ?? 0);
+    if (oldPointsEarned <= 0 && existingSale.customerId) {
+      const oldCustomer = await prisma.customer.findUnique({
+        where: { id: existingSale.customerId },
+        select: { type: true },
+      });
+      oldPointsEarned = pointsEarnedForSale({
+        paymentMethod: existingSale.paymentMethod,
+        customerType: oldCustomer?.type ?? "UMUM",
+        grandTotal: Number(existingSale.grandTotal),
+        pointsEnabled,
+        rate: pointsRate,
+      });
+    }
+
     // Calculate diff for stock (dalam satuan utama)
     const stockDiff = new Map<string, number>();
     for (const oldItem of existingSale.saleItems) {
@@ -556,13 +594,13 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
       subtotal: item.subtotal,
     }));
 
-    // FIX (22 Nov 2026): penjualan otomatis DO dikenali dari prefix
-    // "Auto-Invoice DO:" di notes. Edit TIDAK BOLEH menghapus prefix itu —
-    // kalau hilang, guard stok hantu & guard hapus DO tidak lagi mengenali
-    // penjualan ini sebagai auto-sale.
-    const isAutoSaleEdit = !!existingSale.notes?.startsWith("Auto-Invoice DO:");
+    // Round 2 P5 (d, WEB-LOG-10): penjualan otomatis DO dikenali dari
+    // origin, bukan lagi prefix "Auto-Invoice DO:" di notes. Edit TIDAK
+    // BOLEH menghapus prefix itu dari tampilan — tapi keputusan memakai
+    // origin, jadi guard tetap benar walau notes diedit manual.
+    const isAutoSaleEdit = existingSale.origin === "AUTO_DO";
     const autoSalePrefix = isAutoSaleEdit
-      ? (existingSale.notes!.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ")
+      ? (existingSale.notes?.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ")
       : "";
     const finalNotes = !isAutoSaleEdit
       ? (validated.notes || existingSale.notes)
@@ -594,6 +632,8 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
                 paymentMethod: validated.paymentMethod,
                 paidAmount: effectivePaid,
                 changeAmount,
+                // Round 2 P5 (b): simpan poin baru hasil edit.
+                pointsEarned: newPointsEarned,
                 status,
                 notes: finalNotes,
                 saleItems: { create: saleItemsData }
@@ -697,6 +737,8 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
         // non-CREDIT: grandTotal baru.
         await adjustSaleCashMovement(tx, {
           invoiceNumber: existingSale.invoiceNumber,
+          saleId,
+
           newCashInAmount:
             validated.paymentMethod === PaymentMethod.CREDIT
               // Number(): effectivePaid terinfer unknown bila tipe Prisma
@@ -705,6 +747,23 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
               : totals.grandTotal,
           userId,
         });
+
+        // G. Round 2 P5 (a): sesuaikan poin loyalitas dengan total/
+        // metode/customer baru — dulu edit tidak menyentuh poin sama
+        // sekali, jadi poin lama tetap menempel walau total berubah.
+        // Kalau customer diganti, customer lama kehilangan poin lama
+        // dan customer baru mendapat poin baru. Dijepit di 0 oleh
+        // adjustCustomerPoints.
+        if (existingSale.customerId === validated.customerId) {
+          await adjustCustomerPoints(
+            tx,
+            validated.customerId as string | null,
+            newPointsEarned - oldPointsEarned
+          );
+        } else {
+          await adjustCustomerPoints(tx, existingSale.customerId, -oldPointsEarned);
+          await adjustCustomerPoints(tx, validated.customerId as string | null, newPointsEarned);
+        }
 
         return sale;
     // FIX (22 Nov 2026): bungkus transaksi dengan withUniqueRetry seperti
@@ -1034,7 +1093,8 @@ export async function cancelSale(id: string, reason: string, externalSession?: A
     // dari nol. Guard yang sama seperti di updateDeliveryStatus /
     // deleteDeliveryOrder. restoreItems dibiarkan kosong untuk auto-sale,
     // sehingga loop pengembalian di transaksi di bawah tidak jalan.
-    const isAutoSale = !!sale.notes?.startsWith("Auto-Invoice DO:");
+    // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
+    const isAutoSale = sale.origin === "AUTO_DO";
 
     // Hitung pengembalian stok dalam satuan utama (FIX QA B-1).
     const restoreItems: Array<{ productId: string; qtyPrimary: number; productName: string }> = [];
@@ -1113,7 +1173,7 @@ export async function cancelSale(id: string, reason: string, externalSession?: A
       }
 
       // Balikkan kas masuk dari penjualan ini (pasangan M-7).
-      await reverseCashIn(tx, { invoiceNumber: sale.invoiceNumber, userId: userId });
+      await reverseCashIn(tx, { invoiceNumber: sale.invoiceNumber, userId: userId, saleId: sale.id });
 
       // FIX AUDIT (7 Des 2026, WEB-LOG-05): kembalikan poin loyalitas
       // yang didapat dari penjualan ini (dijepit di 0).
@@ -1121,6 +1181,8 @@ export async function cancelSale(id: string, reason: string, externalSession?: A
         customerId: sale.customerId,
         paymentMethod: sale.paymentMethod,
         grandTotal: Number(sale.grandTotal),
+        // Round 2 P5 (b): pakai poin tercatat, bukan tarif saat ini.
+        pointsEarned: sale.pointsEarned,
       });
 
       // ✅ Update Delivery Order status to CANCELLED if exists
@@ -1588,7 +1650,8 @@ export async function deleteSale(id: string, passwordInput?: string, externalSes
     // penjualan otomatis DO tidak pernah memotong stok, jadi menghapusnya
     // tidak boleh mengembalikan stok. restoreItems dibiarkan kosong untuk
     // auto-sale, sehingga loop pengembalian di transaksi tidak jalan.
-    const isAutoSale = !!sale.notes?.startsWith("Auto-Invoice DO:");
+    // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
+    const isAutoSale = sale.origin === "AUTO_DO";
 
     // Hitung pengembalian stok dalam satuan utama (FIX QA B-1).
     const restoreItems: Array<{ productId: string; qtyPrimary: number }> = [];
@@ -1671,7 +1734,7 @@ export async function deleteSale(id: string, passwordInput?: string, externalSes
       }
 
       // 4b. Balikkan kas masuk dari penjualan ini (pasangan M-7).
-      await reverseCashIn(tx, { invoiceNumber: sale.invoiceNumber, userId: userId });
+      await reverseCashIn(tx, { invoiceNumber: sale.invoiceNumber, userId: userId, saleId: sale.id });
 
       // 5. Update Delivery Order status to CANCELLED if exists
       if (sale.deliveryOrder) {
@@ -1729,7 +1792,8 @@ export async function updateSaleProof(
 
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, notes: true, invoiceNumber: true, status: true },
+      // Round 2 P5 (d): origin dibutuhkan guard auto-sale di bawah.
+      select: { id: true, notes: true, invoiceNumber: true, status: true, origin: true },
     });
 
     if (!sale) {
@@ -1757,12 +1821,12 @@ export async function updateSaleProof(
 
     let newNotes = proofUrl ? `${existingNotes} [BUKTI_TF]: ${proofUrl}`.trim() : existingNotes;
 
-    // FIX (22 Nov 2026): jangan biarkan edit catatan menghapus prefix
-    // "Auto-Invoice DO:" — prefix itu yang menandai penjualan otomatis DO
-    // (guard stok hantu & hapus DO). Kalau catatan baru tidak membawa
-    // prefix, tempel kembali prefix aslinya.
-    if (sale.notes?.startsWith("Auto-Invoice DO:") && !newNotes.startsWith("Auto-Invoice DO:")) {
-      const prefix = sale.notes.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ";
+    // Round 2 P5 (d): jangan biarkan edit catatan menghapus prefix
+    // "Auto-Invoice DO:" dari tampilan — keputusan auto-sale memakai
+    // origin, tapi prefix dipertahankan supaya jejak DO tetap terbaca.
+    // Kalau catatan baru tidak membawa prefix, tempel kembali prefix aslinya.
+    if (sale.origin === "AUTO_DO" && !newNotes.startsWith("Auto-Invoice DO:")) {
+      const prefix = sale.notes?.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ";
       newNotes = `${prefix}${newNotes}`.trim();
     }
 

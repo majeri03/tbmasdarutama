@@ -31,6 +31,12 @@ model User {
   // nonaktifkan akun / ganti role / logout, supaya token lama langsung mati.
   // verifyMobileToken menolak token yang tv-nya tidak sama dengan ini.
   tokenVersion  Int       @default(0)
+  // Round 2 (WEB-LOG-07): akun sistem khusus bot (bukan manusia).
+  // isActive=false supaya TIDAK BISA login (auth.ts & jwt.ts menolak
+  // user nonaktif); isSystem=true menandainya sebagai actor tulis bot.
+  // Dibuat oleh migrasi 20261207190000_bot_system_user — jangan buat
+  // akun isSystem manual lewat dashboard.
+  isSystem      Boolean   @default(false)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   
@@ -270,6 +276,17 @@ model Sale {
   // di StoreSetting. TIDAK PERNAH dicetak di invoice/struk/surat jalan.
   salesmanFeeEnabled Boolean?
   salesmanFeePercent Int?
+  // Round 2 P5 (b): poin yang diberikan saat penjualan dibuat. Dipakai
+  // pembatalan/edit sebagai sumber kebenaran — JANGAN hitung ulang
+  // dengan tarif saat ini (tarif bisa berubah). 0 = tidak dapat poin
+  // ATAU penjualan lama (sebelum migrasi) yang poinnya tidak bisa
+  // dihitung ulang; pembatalan penjualan lama memakai fallback
+  // hitung-ulang (lihat reverseSalePoints di stock-units.ts).
+  pointsEarned  Int        @default(0)
+  // Round 2 P5 (d, WEB-LOG-10): asal penjualan — pengganti deteksi
+  // string "Auto-Invoice DO:" di notes. AUTO_DO = dibuat otomatis saat
+  // DO dibuat; POS = kasir POS; MANUAL = form penjualan web/bot.
+  origin        SaleOrigin @default(MANUAL)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   
@@ -280,6 +297,7 @@ model Sale {
   saleItems     SaleItem[]
   customerDebts CustomerDebt[]
   deliveryOrder   DeliveryOrder?
+  cashMovements CashMovement[]
 
   @@index([invoiceNumber])
   @@index([saleDate])
@@ -535,10 +553,18 @@ model CashMovement {
   userId      String
   createdAt   DateTime @default(now())
   
+  // Round 2 P5 (c): tautan eksplisit ke penjualan — pengganti pencarian
+  // by description "Penjualan <invoice>". NULL untuk baris lama /
+  // pergerakan non-penjualan; pembatalan memakai description sebagai
+  // fallback + log peringatan (lihat reverseCashIn di stock-units.ts).
+  saleId      String?
+  
   // Relations
   user User @relation(fields: [userId], references: [id])
+  sale Sale? @relation(fields: [saleId], references: [id])
   
   @@index([createdAt])
+  @@index([saleId])
 
   @@map("cash_movements")
 }
@@ -546,6 +572,13 @@ model CashMovement {
 enum CashType {
   IN
   OUT
+}
+
+// Round 2 P5 (d, WEB-LOG-10): asal penjualan.
+enum SaleOrigin {
+  MANUAL
+  POS
+  AUTO_DO
 }
 
 // ==================== DELIVERY ORDER / SURAT JALAN ====================

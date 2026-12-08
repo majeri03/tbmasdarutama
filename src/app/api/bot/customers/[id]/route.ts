@@ -10,6 +10,12 @@ import {
   toNum,
   writeBotAudit,
 } from "@/lib/bot-auth";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -167,6 +173,24 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
 
+    // Round 2 (P2) — idempotency: retry dengan kunci yang sama tidak
+    // menulis dua kali (replay / conflict / processing 409).
+    const idemKey = getIdempotencyKey(request, { ...body, id });
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/customers/[id]", { ...body, id })
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+
     const data: {
       name?: string;
       phone?: string | null;
@@ -290,7 +314,11 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       success: true,
     });
 
-    return botOk(serializeCustomer(updated));
+    const responseData = serializeCustomer(updated);
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/customers/[id]", { ...body, id }, 200, responseData);
+    }
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_CUSTOMER_ID_PUT_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);
@@ -309,6 +337,23 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     if (!auth.ok) return botAuthFail(auth.status);
 
     const { id } = await context.params;
+    // Round 2 (P2) — idempotency: retry dengan kunci yang sama tidak
+    // menulis dua kali (replay / conflict / processing 409).
+    const idemKey = getIdempotencyKey(request, { id });
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/customers/[id]", { id })
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
     const customer = await prisma.customer.findUnique({ where: { id } });
     if (!customer) return botErr("Customer tidak ditemukan.", 404);
 
@@ -349,12 +394,16 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       success: true,
     });
 
-    return botOk({
+    const responseData = {
       id: customer.id,
       code: customer.code,
       name: customer.name,
       isActive: false,
-    });
+    };
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/customers/[id]", { id }, 200, responseData);
+    }
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_CUSTOMER_ID_DELETE_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);

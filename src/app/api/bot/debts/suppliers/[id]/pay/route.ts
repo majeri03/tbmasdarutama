@@ -103,7 +103,7 @@ function resolvePaymentDate(input: Date): Date {
  *   status baru PAID bila sisa 0, kalau tidak PARTIAL; Purchase ikut naik
  *   paidAmount-nya (M-16). Status Purchase TIDAK diubah — status itu
  *   status penerimaan barang, bukan status bayar.
- * - DebtPayment.adminId diisi id SUPER_ADMIN pertama (getBotActorUserId),
+ * - DebtPayment.adminId diisi id akun sistem BOT (getBotActorUserId),
  *   karena bot tidak punya user id.
  */
 export async function POST(request: NextRequest, context: RouteContext) {

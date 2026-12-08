@@ -8,6 +8,12 @@ import {
   toNum,
   writeBotAudit,
 } from "@/lib/bot-auth";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  replayIdempotentResponse,
+} from "@/lib/bot-idempotency";
 
 type RouteContext = {
   params: Promise<{ id: string; unitId: string }>;
@@ -106,6 +112,24 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     } catch {
       return botErr("Format data (JSON) tidak valid.", 400);
     }
+
+    // Round 2 (P2) — idempotency: retry dengan kunci yang sama tidak
+    // menulis dua kali (replay / conflict / processing 409).
+    const idemKey = getIdempotencyKey(request, { ...body, productId, unitId });
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/products/[id]/units/[unitId]", { ...body, productId, unitId })
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
 
     const data: {
       sellPrice?: number;
@@ -238,7 +262,11 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       success: true,
     });
 
-    return botOk(serializeProductUnit(updated));
+    const responseData = serializeProductUnit(updated);
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/products/[id]/units/[unitId]", { ...body, productId, unitId }, 200, responseData);
+    }
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_PRODUCT_UNIT_PUT_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);
@@ -256,6 +284,23 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     if (!auth.ok) return botAuthFail(auth.status);
 
     const { id: productId, unitId } = await context.params;
+    // Round 2 (P2) — idempotency: retry dengan kunci yang sama tidak
+    // menulis dua kali (replay / conflict / processing 409).
+    const idemKey = getIdempotencyKey(request, { productId, unitId });
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/bot/products/[id]/units/[unitId]", { productId, unitId })
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentResponse(idem);
+    if (idem?.kind === "conflict")
+      return botErr(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
     const existing = await findProductUnit(productId, unitId);
     if (!existing || !existing.product || existing.product.deletedAt)
       return botErr("Satuan produk tidak ditemukan.", 404);
@@ -297,12 +342,16 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       success: true,
     });
 
-    return botOk({
+    const responseData = {
       productId,
       unitId,
       unitName: existing.unit.name,
       deleted: true,
-    });
+    };
+    if (idemKey) {
+      await saveIdempotency(idemKey, "/api/bot/products/[id]/units/[unitId]", { productId, unitId }, 200, responseData);
+    }
+    return botOk(responseData);
   } catch (error) {
     console.error("[API_BOT_PRODUCT_UNIT_DELETE_ERROR]", error);
     return botErr(sanitizeBotError(error), 500);
