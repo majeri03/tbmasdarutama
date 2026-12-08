@@ -25,6 +25,8 @@ import {
   decrementStockOrThrow,
   withUniqueRetry,
   generateDebtNumber,
+  validateDeliveryItemsAgainstSale,
+  subtractSaleQuantities,
 } from "@/lib/utils/stock-units";
 
 // WS-4 (26 Nov 2026): plat kendaraan adalah TURUNAN sopir — DO tidak
@@ -518,6 +520,15 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
       if (sale.customerId !== validated.customerId) {
         return { success: false, error: "Penjualan yang dipilih milik pelanggan lain." };
       }
+      // 3b. FIX AUDIT (7 Des 2026, WEB-LOG-03): item DO harus cocok
+      // dengan item sale (produk & qty dalam satuan utama) — sama
+      // seperti jalur bot. Dulu DO web juga tidak mencocokkan item ke
+      // sale, jadi barang di luar sale bisa terkirim tanpa potong stok.
+      try {
+        await validateDeliveryItemsAgainstSale(prisma, validated.saleId, validated.items);
+      } catch (e) {
+        return { success: false, error: e instanceof Error ? e.message : "Item surat jalan tidak cocok dengan penjualan." };
+      }
     }
 
     // OPTIMISASI: PERSIAPAN DATA (PRE-CALCULATION)
@@ -876,7 +887,11 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
       // ganti foto bukti akan memotong stok kedua kalinya.
       if (validated.status === "DELIVERED" && from !== "DELIVERED") {
         // Apakah penjualan terkait sudah memotong stok saat dibuat? (B-5)
-        // Kalau ya (penjualan POS / manual), DO tidak boleh memotong lagi.
+        // Kalau ya (penjualan POS / manual), DO hanya memotong SELISIH
+        // qty DO − qty sale per produk (FIX AUDIT 7 Des 2026, WEB-LOG-03)
+        // — bukan dilewati seluruhnya, bukan dipotong penuh. Kalau sale
+        // belum memotong stok (mis. auto-sale dari DO manual), potongan
+        // penuh DO tetap berlaku seperti dulu.
         let saleAlreadyDeducted = false;
         if (deliveryOrder.saleId) {
           const saleMovements = await tx.stockMovement.findMany({
@@ -891,46 +906,52 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
           saleAlreadyDeducted = saleMovements.length > 0;
         }
 
-        if (!saleAlreadyDeducted) {
-          // Hitung kebutuhan stok dalam satuan utama (DIBAGI, harus bulat).
-          const unitNames = await loadUnitNames();
-          const needByProduct = new Map<string, { qtyPrimary: number; name: string }>();
-          for (const item of deliveryOrder.deliveryItems) {
-            const pu = await tx.productUnit.findFirst({
-              where: { productId: item.productId, unitId: item.unitId },
-            });
-            if (!pu) {
-              throw new Error(`Satuan untuk ${item.product?.name || "produk"} tidak ditemukan di master.`);
-            }
-            const qtyPrimary = primaryQuantityOrThrow({
-              // BUILD FIX (Nov 2026): item di sini dari database
-              // (DeliveryItem.quantity bertipe Decimal di Prisma),
-              // sedangkan helper-nya minta number biasa.
-              quantity: Number(item.quantity),
-              conversionValue: Number(pu.conversionValue),
-              productName: item.product?.name || "Produk",
-              unitName: unitNames.get(item.unitId) || "satuan",
-            });
-            const prev = needByProduct.get(item.productId);
-            needByProduct.set(item.productId, {
-              qtyPrimary: (prev?.qtyPrimary ?? 0) + qtyPrimary,
-              name: item.product?.name || "Produk",
-            });
+        // Hitung kebutuhan stok dalam satuan utama (DIBAGI, harus bulat).
+        const unitNames = await loadUnitNames();
+        const needByProduct = new Map<string, { qtyPrimary: number; name: string }>();
+        for (const item of deliveryOrder.deliveryItems) {
+          const pu = await tx.productUnit.findFirst({
+            where: { productId: item.productId, unitId: item.unitId },
+          });
+          if (!pu) {
+            throw new Error(`Satuan untuk ${item.product?.name || "produk"} tidak ditemukan di master.`);
           }
-          for (const [productId, need] of needByProduct.entries()) {
-            await decrementStockOrThrow(tx, productId, need.qtyPrimary, need.name);
-            await tx.stockMovement.create({
-              data: {
-                productId,
-                type: "OUT",
-                quantity: need.qtyPrimary,
-                referenceType: "DELIVERY_ORDER",
-                referenceId: deliveryOrder.id,
-                notes: `Pengiriman ke ${deliveryOrder.customer.name}`,
-                createdById: userId,
-              },
-            });
-          }
+          const qtyPrimary = primaryQuantityOrThrow({
+            // BUILD FIX (Nov 2026): item di sini dari database
+            // (DeliveryItem.quantity bertipe Decimal di Prisma),
+            // sedangkan helper-nya minta number biasa.
+            quantity: Number(item.quantity),
+            conversionValue: Number(pu.conversionValue),
+            productName: item.product?.name || "Produk",
+            unitName: unitNames.get(item.unitId) || "satuan",
+          });
+          const prev = needByProduct.get(item.productId);
+          needByProduct.set(item.productId, {
+            qtyPrimary: (prev?.qtyPrimary ?? 0) + qtyPrimary,
+            name: item.product?.name || "Produk",
+          });
+        }
+        // FIX AUDIT (7 Des 2026, WEB-LOG-03): selisih DO − sale.
+        // DO baru sudah divalidasi cocok dengan sale saat dibuat, tapi
+        // DO lama (sebelum fix ini) bisa berisi produk/qty di luar sale
+        // — selisih itu tetap dipotong di sini supaya barang yang
+        // terkirim tercatat keluar dari stok.
+        if (saleAlreadyDeducted && deliveryOrder.saleId) {
+          await subtractSaleQuantities(tx, deliveryOrder.saleId, needByProduct);
+        }
+        for (const [productId, need] of needByProduct.entries()) {
+          await decrementStockOrThrow(tx, productId, need.qtyPrimary, need.name);
+          await tx.stockMovement.create({
+            data: {
+              productId,
+              type: "OUT",
+              quantity: need.qtyPrimary,
+              referenceType: "DELIVERY_ORDER",
+              referenceId: deliveryOrder.id,
+              notes: `Pengiriman ke ${deliveryOrder.customer.name}`,
+              createdById: userId,
+            },
+          });
         }
       }
 

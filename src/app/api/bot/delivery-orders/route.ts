@@ -14,6 +14,7 @@ import {
 } from "@/lib/bot-auth";
 import {
   withUniqueRetry,
+  validateDeliveryItemsAgainstSale,
 } from "@/lib/utils/stock-units";
 import { DeliveryStatus, Prisma } from "@prisma/client";
 import {
@@ -284,6 +285,11 @@ export async function POST(request: NextRequest) {
         "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
         409
       );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
 
     const saleId =
       typeof body.saleId === "string" ? body.saleId.trim() : "";
@@ -391,6 +397,21 @@ export async function POST(request: NextRequest) {
     });
     if (existingDO)
       return botErr("Transaksi ini sudah dibuatkan Surat Jalan.", 400);
+
+    // 3b. FIX AUDIT (7 Des 2026, WEB-LOG-03): item DO harus cocok dengan
+    // item sale (produk & qty dalam satuan utama). Dulu DO dengan item
+    // beda/lebih banyak dari sale bisa dibuat, lalu terkirim tanpa
+    // potong stok sama sekali saat DELIVERED.
+    try {
+      await validateDeliveryItemsAgainstSale(prisma, saleId, items);
+    } catch (e) {
+      return botErr(
+        e instanceof Error
+          ? e.message
+          : "Item surat jalan tidak cocok dengan penjualan.",
+        400
+      );
+    }
 
     const actorId = await getBotActorUserId();
     if (!actorId) return botErr("Terjadi kesalahan internal server.", 500);

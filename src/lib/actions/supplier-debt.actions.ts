@@ -9,7 +9,7 @@ import {
   AddSupplierPaymentInput,
 } from "@/lib/validations/supplier-debt.schema";
 import { requireMinimumRole, hasMinimumRole, requirePermission, type AuthSession } from "../utils/role";
-import { withUniqueRetry } from "@/lib/utils/stock-units";
+import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
 
 export async function getAllSupplierDebts(filters?: {
   search?: string;
@@ -431,6 +431,21 @@ export async function addSupplierDebtPayment(input: AddSupplierPaymentInput, ext
           notes: validated.notes,
           adminId: userId,
         },
+      });
+
+      // FIX AUDIT (7 Des 2026, WEB-LOG-01): catat kas keluar di transaksi
+      // yang sama — dulu pembayaran utang supplier tidak pernah masuk
+      // CashMovement.
+      await recordDebtPaymentCash(tx, {
+        kind: "supplier",
+        // Number()/String(): tipe zod di sini bertumpu pada enum Prisma —
+        // bila client Prisma belum ter-generate, keduanya terinfer
+        // unknown; di runtime nilainya sudah number/string.
+        amount: Number(validated.amount),
+        debtNumber: debt.debtNumber,
+        paymentNumber,
+        paymentMethod: String(validated.paymentMethod),
+        userId,
       });
 
       // M-16 FIX (Nov 2026): pembayaran hutang supplier sebelumnya tidak

@@ -23,6 +23,8 @@ import {
   generateDebtNumber,
   recordCashIn,
   reverseCashIn,
+  reverseSalePoints,
+  adjustSaleCashMovement,
   primaryQuantityOrThrow,
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
@@ -688,6 +690,22 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
             }
         }
 
+        // F. FIX AUDIT (7 Des 2026, WEB-LOG-06): sesuaikan kas dengan
+        // total/metode baru — dulu kas tercatat dari total lama.
+        // CREDIT: hanya bagian kasir (effectivePaid − cicilan yang sudah
+        // dibayar, yang punya baris kas sendiri sejak WEB-LOG-01);
+        // non-CREDIT: grandTotal baru.
+        await adjustSaleCashMovement(tx, {
+          invoiceNumber: existingSale.invoiceNumber,
+          newCashInAmount:
+            validated.paymentMethod === PaymentMethod.CREDIT
+              // Number(): effectivePaid terinfer unknown bila tipe Prisma
+              // belum ter-generate; di runtime ini sudah number.
+              ? Number(effectivePaid) - preservedPaid
+              : totals.grandTotal,
+          userId,
+        });
+
         return sale;
     // FIX (22 Nov 2026): bungkus transaksi dengan withUniqueRetry seperti
     // createSale/pos/createDeliveryOrder — tabrakan nomor hutang yang jarang
@@ -1096,6 +1114,14 @@ export async function cancelSale(id: string, reason: string, externalSession?: A
 
       // Balikkan kas masuk dari penjualan ini (pasangan M-7).
       await reverseCashIn(tx, { invoiceNumber: sale.invoiceNumber, userId: userId });
+
+      // FIX AUDIT (7 Des 2026, WEB-LOG-05): kembalikan poin loyalitas
+      // yang didapat dari penjualan ini (dijepit di 0).
+      await reverseSalePoints(tx, {
+        customerId: sale.customerId,
+        paymentMethod: sale.paymentMethod,
+        grandTotal: Number(sale.grandTotal),
+      });
 
       // ✅ Update Delivery Order status to CANCELLED if exists
       if (sale.deliveryOrder) {

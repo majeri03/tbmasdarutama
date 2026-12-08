@@ -528,6 +528,11 @@ export async function POST(request: NextRequest) {
         "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
         409
       );
+    if (idem?.kind === "processing")
+      return botErr(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
 
     // --- Validasi bentuk body ---
     const itemsParsed = parseSaleItems(body.items);

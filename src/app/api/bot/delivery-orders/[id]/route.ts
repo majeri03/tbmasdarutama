@@ -15,6 +15,7 @@ import {
   loadUnitNames,
   primaryQuantityOrThrow,
   decrementStockOrThrow,
+  subtractSaleQuantities,
 } from "@/lib/utils/stock-units";
 import { DeliveryStatus, Prisma } from "@prisma/client";
 
@@ -546,8 +547,11 @@ export async function PUT(request: NextRequest, context: RouteContext) {
           if (statusTarget === DeliveryStatus.DELIVERED) {
             // Potong stok (M-14, disalin dari updateDeliveryStatus).
             // Apakah penjualan terkait sudah memotong stok saat dibuat?
-            // (B-5) Kalau ya (penjualan POS / manual), DO tidak boleh
-            // memotong lagi.
+            // (B-5) Kalau ya (penjualan POS / manual), DO hanya memotong
+            // SELISIH qty DO − qty sale per produk (FIX AUDIT 7 Des 2026,
+            // WEB-LOG-03) — bukan dilewati seluruhnya, bukan dipotong
+            // penuh. Kalau sale belum memotong stok (mis. auto-sale dari
+            // DO manual), potongan penuh DO tetap berlaku seperti dulu.
             let saleAlreadyDeducted = false;
             if (order.saleId) {
               const saleMovements = await tx.stockMovement.findMany({
@@ -562,57 +566,63 @@ export async function PUT(request: NextRequest, context: RouteContext) {
               saleAlreadyDeducted = saleMovements.length > 0;
             }
 
-            if (!saleAlreadyDeducted) {
-              const unitNames = await loadUnitNames();
-              const needByProduct = new Map<
-                string,
-                { qtyPrimary: number; name: string }
-              >();
-              for (const item of order.deliveryItems) {
-                const pu = await tx.productUnit.findFirst({
-                  where: {
-                    productId: item.productId,
-                    unitId: item.unitId,
-                  },
-                });
-                if (!pu) {
-                  throw new Error(
-                    `Satuan untuk ${
-                      item.product?.name || "produk"
-                    } tidak ditemukan di master.`
-                  );
-                }
-                const qtyPrimary = primaryQuantityOrThrow({
-                  quantity: Number(item.quantity),
-                  conversionValue: Number(pu.conversionValue),
-                  productName: item.product?.name || "Produk",
-                  unitName: unitNames.get(item.unitId) || "satuan",
-                });
-                const prev = needByProduct.get(item.productId);
-                needByProduct.set(item.productId, {
-                  qtyPrimary: (prev?.qtyPrimary ?? 0) + qtyPrimary,
-                  name: item.product?.name || "Produk",
-                });
-              }
-              for (const [productId, need] of needByProduct.entries()) {
-                await decrementStockOrThrow(
-                  tx,
-                  productId,
-                  need.qtyPrimary,
-                  need.name
+            const unitNames = await loadUnitNames();
+            const needByProduct = new Map<
+              string,
+              { qtyPrimary: number; name: string }
+            >();
+            for (const item of order.deliveryItems) {
+              const pu = await tx.productUnit.findFirst({
+                where: {
+                  productId: item.productId,
+                  unitId: item.unitId,
+                },
+              });
+              if (!pu) {
+                throw new Error(
+                  `Satuan untuk ${
+                    item.product?.name || "produk"
+                  } tidak ditemukan di master.`
                 );
-                await tx.stockMovement.create({
-                  data: {
-                    productId,
-                    type: "OUT",
-                    quantity: need.qtyPrimary,
-                    referenceType: "DELIVERY_ORDER",
-                    referenceId: order.id,
-                    notes: `Pengiriman ke ${order.customer.name}`,
-                    createdById: actorId as string,
-                  },
-                });
               }
+              const qtyPrimary = primaryQuantityOrThrow({
+                quantity: Number(item.quantity),
+                conversionValue: Number(pu.conversionValue),
+                productName: item.product?.name || "Produk",
+                unitName: unitNames.get(item.unitId) || "satuan",
+              });
+              const prev = needByProduct.get(item.productId);
+              needByProduct.set(item.productId, {
+                qtyPrimary: (prev?.qtyPrimary ?? 0) + qtyPrimary,
+                name: item.product?.name || "Produk",
+              });
+            }
+            // FIX AUDIT (7 Des 2026, WEB-LOG-03): selisih DO − sale.
+            // DO baru sudah divalidasi cocok dengan sale saat dibuat,
+            // tapi DO lama (sebelum fix ini) bisa berisi produk/qty di
+            // luar sale — selisih itu tetap dipotong di sini supaya
+            // barang yang terkirim tercatat keluar dari stok.
+            if (saleAlreadyDeducted && order.saleId) {
+              await subtractSaleQuantities(tx, order.saleId, needByProduct);
+            }
+            for (const [productId, need] of needByProduct.entries()) {
+              await decrementStockOrThrow(
+                tx,
+                productId,
+                need.qtyPrimary,
+                need.name
+              );
+              await tx.stockMovement.create({
+                data: {
+                  productId,
+                  type: "OUT",
+                  quantity: need.qtyPrimary,
+                  referenceType: "DELIVERY_ORDER",
+                  referenceId: order.id,
+                  notes: `Pengiriman ke ${order.customer.name}`,
+                  createdById: actorId as string,
+                },
+              });
             }
           }
 

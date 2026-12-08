@@ -5,12 +5,15 @@
  * verifikasi email + kirim ulang OTP. Login mobile (APK,
  * /api/auth/login) TIDAK memakai ini — APK tidak punya widget Turnstile.
  *
- * FAIL OPEN kalau kunci belum diisi: kalau TURNSTILE_SECRET_KEY tidak ada
- * di env, verifikasi dilewati dan fungsi mengembalikan true, supaya situs
- * tetap jalan sampai admin memasang kuncinya (lihat hardening-NOTES.md).
- * Kalau kunci SUDAH diisi, token yang kosong / tidak valid / gagal
- * diverifikasi DITOLAK (fail closed) — bot tidak bisa lolos hanya karena
- * Cloudflare sedang bermasalah.
+ * FAIL OPEN hanya di non-production: kalau TURNSTILE_SECRET_KEY tidak
+ * ada di env, verifikasi dilewati dan fungsi mengembalikan true, supaya
+ * pengembangan lokal tetap jalan sampai admin memasang kuncinya. Di
+ * PRODUCTION, kunci yang belum diisi berarti FAIL CLOSED (return false)
+ * — FIX AUDIT 7 Des 2026, WEB-SEC-02: sebelumnya login web, lupa/reset
+ * password dan OTP berjalan tanpa bot-check sama sekali bila Vercel
+ * belum diisi kuncinya, diam-diam. Kalau kunci SUDAH diisi, token yang
+ * kosong / tidak valid / gagal diverifikasi DITOLAK (fail closed) — bot
+ * tidak bisa lolos hanya karena Cloudflare sedang bermasalah.
  *
  * Verifikasi dilakukan server-side ke
  * https://challenges.cloudflare.com/turnstile/v0/siteverify — token dari
@@ -32,8 +35,17 @@ export async function verifyTurnstileToken(
 ): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
   if (!secret) {
+    // FIX AUDIT (7 Des 2026, WEB-SEC-02): di production, kunci yang
+    // belum diisi = tolak (fail closed). Fail-open hanya untuk
+    // development/test supaya pengembangan lokal tidak macet.
+    if (process.env.NODE_ENV === "production") {
+      console.error(
+        "[TURNSTILE_NOT_CONFIGURED] TURNSTILE_SECRET_KEY belum diisi di production — cek bot DITOLAK (fail closed). Pasang kunci di Vercel, lihat hardening-NOTES.md."
+      );
+      return false;
+    }
     console.warn(
-      "[TURNSTILE_NOT_CONFIGURED] TURNSTILE_SECRET_KEY belum diisi — cek bot dilewati (fail open). Pasang kunci di Vercel, lihat hardening-NOTES.md."
+      "[TURNSTILE_NOT_CONFIGURED] TURNSTILE_SECRET_KEY belum diisi — cek bot dilewati (fail open, hanya di non-production). Pasang kunci di Vercel, lihat hardening-NOTES.md."
     );
     return true;
   }

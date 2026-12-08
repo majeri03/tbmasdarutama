@@ -16,6 +16,8 @@
  *   if (idem?.kind === "replay") return replayIdempotentResponse(idem);
  *   if (idem?.kind === "conflict")
  *     return botErr("Kunci ini sudah dipakai dengan isi yang berbeda.", 409);
+ *   if (idem?.kind === "processing")
+ *     return botErr("Permintaan dengan kunci ini sedang diproses.", 409);
  *   // ... handler jalan seperti biasa ...
  *   // Sesudah handler SUKSES (tepat sebelum return botOk):
  *   if (idemKey) await saveIdempotency(idemKey, "/api/bot/sales", body, 200, responseBody);
@@ -28,14 +30,30 @@
  *   (status sukses yang sama), handler TIDAK dijalankan lagi.
  * - Kunci sama + payload beda -> 409 (kunci tidak boleh dipakai ulang
  *   untuk isi lain).
+ * - Kunci sama + payload sama + request pertama MASIH JALAN (baris sudah
+ *   direservasi tapi belum ada snapshot) -> 409 "sedang diproses" (FIX
+ *   AUDIT 7 Des 2026, WEB-SEC-01). Dulu celah ini check-then-act: dua
+ *   retry bersamaan sama-sama melihat "belum ada baris" dan sama-sama
+ *   menulis (penjualan/piutang/stok ganda). Reservasi memakai unique
+ *   [key, endpoint] — create kedua gagal P2002 dan diputuskan dari baris
+ *   pemenang. Reservasi basi (> 5 menit tanpa snapshot, mis. handler
+ *   crash sebelum menyimpan) boleh diambil alih retry supaya kunci
+ *   tidak terkunci selamanya.
  * - Snapshot HANYA disimpan sesudah handler sukses. Validasi gagal /
  *   error server -> tidak ada snapshot, retry dengan kunci yang sama
- *   boleh jalan lagi.
+ *   boleh jalan lagi (reservasi basi diambil alih setelah TTL).
  * - Kunci dibatasi satu endpoint (@@unique([key, endpoint])) supaya
  *   kunci yang sama di endpoint lain tidak saling mengunci.
  * - Fail-open: kalau tabel/DB bermasalah, cek/save gagal diam-diam
  *   (console.error) dan request tetap jalan seperti tanpa idempotency —
  *   idempotency tidak boleh memblokir tulis saat DB bermasalah.
+ * - Catatan (trade-off reservasi): cek dipanggil route SEBELUM validasi
+ *   isi, jadi request yang gagal validasi (400) meninggalkan reservasi
+ *   tanpa snapshot — retry dengan kunci + isi yang sama mendapat 409
+ *   "sedang diproses" sampai TTL 5 menit habis, baru kemudian lolos dan
+ *   mendapat 400 yang sebenarnya. Ini diterima karena kunci bot adalah
+ *   ID draf (draf baru = kunci baru), dan risiko sebaliknya — tulis
+ *   ganda saat retry bersamaan — jauh lebih mahal (uang/stok ganda).
  * - TIDAK PERNAH mencatat kunci API / token di sini: yang disimpan
  *   hanya kunci idempotency bot + hash payload + snapshot respons
  *   (respons bot tidak pernah berisi buyPrice / password / token).
@@ -43,6 +61,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
+import { isUniqueViolation } from "@/lib/utils/stock-units";
 import prisma from "@/lib/prisma";
 
 /** Panjang kunci maksimum (kolom key TEXT, tapi dibatasi supaya header aneh ditolak lunak). */
@@ -91,16 +110,29 @@ export function hashIdempotencyPayload(body: unknown): string {
 export type IdempotencyCheck =
   | { kind: "proceed" }
   | { kind: "replay"; status: number; body: unknown }
-  | { kind: "conflict" };
+  | { kind: "conflict" }
+  | { kind: "processing" };
 
 /**
- * Cek kunci SEBELUM handler jalan.
- * - Belum ada baris -> { kind: "proceed" }.
- * - Ada baris, hash sama, snapshot tersimpan -> { kind: "replay", ... }.
+ * Umur maksimum reservasi PROCESSING tanpa snapshot. Handler bot hanya
+ * beberapa tulis DB (transaksi terlama dibatasi 20 detik), jadi 5 menit
+ * jauh di atas waktu normal — yang melebihi itu diasumsikan crash dan
+ * boleh diambil alih retry (lihat checkIdempotency).
+ */
+const PROCESSING_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Cek kunci SEBELUM handler jalan — sekaligus mereservasi kunci untuk
+ * request ini (FIX AUDIT 7 Des 2026, WEB-SEC-01).
+ * - Belum ada baris -> buat baris reservasi (tanpa snapshot) lalu
+ *   { kind: "proceed" }. Kalau create kalah balapan (P2002), putuskan
+ *   dari baris pemenang di bawah.
  * - Ada baris, hash beda -> { kind: "conflict" }.
- * - Ada baris tapi belum ada snapshot (handler sebelumnya tidak sempat
- *   menyimpan, mis. crash sesudah tulis) -> "proceed" supaya retry
- *   tidak terkunci selamanya; snapshot akan ditimpa sesudah sukses.
+ * - Ada baris, hash sama, snapshot tersimpan -> { kind: "replay", ... }.
+ * - Ada baris, hash sama, belum ada snapshot -> request pertama masih
+ *   jalan: { kind: "processing" } (route mengembalikan 409), KECUALI
+ *   reservasi sudah basi (> PROCESSING_TTL_MS) — ambil alih dan
+ *   { kind: "proceed" } supaya retry tidak terkunci selamanya.
  * - DB error -> "proceed" (fail-open, lihat header file).
  */
 export async function checkIdempotency(
@@ -110,14 +142,55 @@ export async function checkIdempotency(
 ): Promise<IdempotencyCheck> {
   const requestHash = hashIdempotencyPayload(body);
   try {
-    const row = await prisma.idempotencyKey.findUnique({
-      where: { key_endpoint: { key, endpoint } },
-      select: { requestHash: true, status: true, responseJson: true },
-    });
-    if (!row) return { kind: "proceed" };
+    const readRow = () =>
+      prisma.idempotencyKey.findUnique({
+        where: { key_endpoint: { key, endpoint } },
+        select: {
+          requestHash: true,
+          status: true,
+          responseJson: true,
+          updatedAt: true,
+        },
+      });
+    let row = await readRow();
+    if (!row) {
+      try {
+        await prisma.idempotencyKey.create({
+          data: { key, endpoint, requestHash },
+        });
+        return { kind: "proceed" };
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          // Kalah balapan reservasi: request lain baru saja membuat
+          // barisnya. Putuskan dari baris pemenang (di bawah).
+          row = await readRow();
+          if (!row) return { kind: "proceed" };
+        } else {
+          console.error("[BOT_IDEMPOTENCY_CHECK_ERROR]", endpoint, error);
+          return { kind: "proceed" };
+        }
+      }
+    }
     if (row.requestHash !== requestHash) return { kind: "conflict" };
     if (row.responseJson === null || row.responseJson === undefined) {
-      return { kind: "proceed" };
+      const lastTouched = row.updatedAt
+        ? new Date(row.updatedAt).getTime()
+        : 0;
+      if (Date.now() - lastTouched > PROCESSING_TTL_MS) {
+        // Reservasi basi (handler sebelumnya crash sebelum menyimpan
+        // snapshot): ambil alih — tulis ulang hash yang sama supaya
+        // updatedAt naik, lalu jalan seperti biasa.
+        try {
+          await prisma.idempotencyKey.updateMany({
+            where: { key, endpoint, requestHash },
+            data: { requestHash },
+          });
+        } catch (error) {
+          console.error("[BOT_IDEMPOTENCY_CHECK_ERROR]", endpoint, error);
+        }
+        return { kind: "proceed" };
+      }
+      return { kind: "processing" };
     }
     return {
       kind: "replay",
