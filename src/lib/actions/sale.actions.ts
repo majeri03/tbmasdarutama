@@ -600,7 +600,7 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
     // origin, jadi guard tetap benar walau notes diedit manual.
     const isAutoSaleEdit = existingSale.origin === "AUTO_DO";
     const autoSalePrefix = isAutoSaleEdit
-      ? (existingSale.notes!.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ")
+      ? (existingSale.notes?.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ")
       : "";
     const finalNotes = !isAutoSaleEdit
       ? (validated.notes || existingSale.notes)
@@ -1826,7 +1826,7 @@ export async function updateSaleProof(
     // origin, tapi prefix dipertahankan supaya jejak DO tetap terbaca.
     // Kalau catatan baru tidak membawa prefix, tempel kembali prefix aslinya.
     if (sale.origin === "AUTO_DO" && !newNotes.startsWith("Auto-Invoice DO:")) {
-      const prefix = sale.notes.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ";
+      const prefix = sale.notes?.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ";
       newNotes = `${prefix}${newNotes}`.trim();
     }
 
