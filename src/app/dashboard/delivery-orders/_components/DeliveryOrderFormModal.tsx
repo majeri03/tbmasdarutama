@@ -8,6 +8,7 @@ import { getProducts } from "@/lib/actions/product.actions";
 import { getSales } from "@/lib/actions/sale.actions";
 import { getFleetVehicles, FleetVehicleOption } from "@/lib/actions/fleet.actions";
 import { useToast, Toast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface DeliveryOrderFormModalProps {
   isOpen: boolean;
@@ -84,7 +85,10 @@ export function DeliveryOrderFormModal({
   onClose,
   onSuccess,
 }: DeliveryOrderFormModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
+  // A-026: hapus baris dua langkah — klik pertama mengunci 3 detik.
+  const [confirmingDeleteIndex, setConfirmingDeleteIndex] = useState<number | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [salesList, setSalesList] = useState<SaleOption[]>([]);
@@ -479,8 +483,9 @@ export function DeliveryOrderFormModal({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-6xl max-h-[90vh] overflow-y-auto flex flex-col">
+    <>
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-6xl max-h-[90vh] overflow-y-auto flex flex-col">
         {/* Header */}
         <div className="sticky top-0 bg-[#1C1917] border-b border-white/10 px-6 py-4 flex items-center justify-between z-10">
           <h2 className="text-xl font-semibold tracking-tight text-stone-100 flex items-center gap-2">
@@ -525,7 +530,7 @@ export function DeliveryOrderFormModal({
                   if (salesList.length > 0) setSaleDropdownOpen(true);
                 }}
                 placeholder="Ketik No. Invoice / nama pelanggan... (min. 2 huruf, kosong = DO Manual)"
-                className="w-full px-3 py-2 bg-[#1C1917] border border-[#E5484D]/40 rounded-xl text-sm text-stone-200 focus:ring-2 focus:ring-[#E5484D]/30 focus:border-[#E5484D] transition-all font-medium"
+                className="w-full px-3 py-2 bg-[#1C1917] border border-[#E5484D]/40 rounded-xl text-base text-stone-200 focus:ring-2 focus:ring-[#E5484D]/30 focus:border-[#E5484D] transition-all font-medium"
               />
               {saleDropdownOpen &&
                 (saleSearching || salesList.length > 0 || saleSearch.trim().length >= 2) && (
@@ -673,10 +678,24 @@ export function DeliveryOrderFormModal({
                   {items.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => handleRemoveItem(index)}
-                      className="absolute -top-2 -right-2 p-1.5 bg-[#1C1917] text-red-500 border border-red-500/20 rounded-full shadow-sm hover:bg-red-500/10 z-10"
+                      aria-label={confirmingDeleteIndex === index ? "Ketuk lagi untuk menghapus baris ini" : "Hapus baris produk ini"}
+                      title={confirmingDeleteIndex === index ? "Ketuk lagi untuk menghapus" : "Hapus baris"}
+                      onClick={() => {
+                        if (confirmingDeleteIndex === index) {
+                          setConfirmingDeleteIndex(null);
+                          handleRemoveItem(index);
+                        } else {
+                          setConfirmingDeleteIndex(index);
+                          setTimeout(() => setConfirmingDeleteIndex((v) => (v === index ? null : v)), 3000);
+                        }
+                      }}
+                      className={`absolute -top-2 -right-2 flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full shadow-sm z-10 ${
+                        confirmingDeleteIndex === index
+                          ? "bg-red-600 text-white border border-red-600"
+                          : "bg-[#1C1917] text-red-500 border border-red-500/20 hover:bg-red-500/10"
+                      }`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-5 h-5" />
                     </button>
                   )}
 
@@ -692,16 +711,17 @@ export function DeliveryOrderFormModal({
                           value={searchProducts[index] || ""}
                           onChange={(e) => handleSearchChange(index, e.target.value)}
                           onFocus={() => handleSearchChange(index, searchProducts[index] || "")}
-                          className="w-full pl-9 pr-3 py-2 border border-white/15 rounded-xl text-sm focus:ring-2 focus:ring-[#E5484D]/30 focus:border-[#E5484D]"
+                          className="w-full pl-9 pr-3 py-2 border border-white/15 rounded-xl text-base focus:ring-2 focus:ring-[#E5484D]/30 focus:border-[#E5484D]"
                           placeholder="Ketik nama produk..."
                           list={`products-${index}`}
                         />
                         {/* Datalist hanya untuk suggest, value asli di-set lewat onInput/onChange event logic di atas */}
+                        {/* A-026: value sebelumnya = ID produk mentah, jadi
+                            input terisi ID saat dipilih dari saran browser;
+                            kini tampil kode + nama. */}
                         <datalist id={`products-${index}`}>
                           {products.map((product) => (
-                            <option key={product.id} value={product.id}>
-                              {product.code} - {product.name}
-                            </option>
+                            <option key={product.id} value={`${product.code} - ${product.name}`} />
                           ))}
                         </datalist>
                       </div>
@@ -753,10 +773,10 @@ export function DeliveryOrderFormModal({
                     <div className="md:col-span-2">
                       <label className="block text-xs font-medium text-stone-400 mb-1">Jumlah</label>
                       <input
-                        type="number"
+                        type="number" inputMode="numeric"
                         value={item.quantity}
                         onChange={(e) => handleItemChange(index, "quantity", e.target.value)}
-                        className="w-full px-3 py-2 border border-white/15 rounded-xl text-sm text-center"
+                        className="w-full px-3 py-2 border border-white/15 rounded-xl text-base text-center"
                         min="1"
                         step="1"
                         required
@@ -775,7 +795,7 @@ export function DeliveryOrderFormModal({
                         type="text"
                         value={item.notes}
                         onChange={(e) => handleItemChange(index, "notes", e.target.value)}
-                        className="w-full px-3 py-2 border border-white/15 rounded-xl text-sm"
+                        className="w-full px-3 py-2 border border-white/15 rounded-xl text-base"
                         placeholder="..."
                       />
                     </div>
@@ -790,7 +810,7 @@ export function DeliveryOrderFormModal({
                       <textarea
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
-                        className="w-full px-3 py-2 border border-white/15 rounded-xl text-sm focus:ring-2 focus:ring-[#E5484D]/30 focus:border-[#E5484D] transition-all"
+                        className="w-full px-3 py-2 border border-white/15 rounded-xl text-base focus:ring-2 focus:ring-[#E5484D]/30 focus:border-[#E5484D] transition-all"
                         rows={3}
                         placeholder="Catatan tambahan untuk pengiriman (opsional)"
                       />
@@ -867,7 +887,7 @@ export function DeliveryOrderFormModal({
           </div>
 
           {/* Footer Actions */}
-          <div className="sticky bottom-0 bg-white/5 border-t border-white/10 pt-4 mt-6 flex justify-end gap-3">
+          <div className="sticky bottom-0 bg-[#1C1917] border-t border-white/10 pt-4 mt-6 flex justify-end gap-3">
             <button
               type="button"
               onClick={onClose}
@@ -885,14 +905,17 @@ export function DeliveryOrderFormModal({
             </button>
           </div>
         </form>
-        {toast && (
+      </div>
+    </div>
+    {/* Toast HARUS di luar .modal-container: backdrop-filter + overflow
+        container membuat Toast fixed terjebak & ikut scroll (C-001). */}
+    {toast && (
       <Toast
         message={toast.message}
         type={toast.type}
         onClose={hideToast}
       />
     )}
-      </div>
-    </div>
+    </>
   );
 }

@@ -8,6 +8,7 @@ import {
   updateSaleFeeOverride,
   type SalesmanDetail,
 } from "@/lib/actions/salesman.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 // Detail salesman (24 Nov 2026): modal mengikuti pola CustomerViewModal /
 // SaleViewModal — BUKAN halaman /dashboard/salesmen/[id] sendiri, karena
@@ -31,6 +32,7 @@ interface SalesmanDetailModalProps {
 }
 
 export function SalesmanDetailModal({ salesman, isOpen, onClose }: SalesmanDetailModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
 
@@ -185,8 +187,8 @@ export function SalesmanDetailModal({ salesman, isOpen, onClose }: SalesmanDetai
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-4xl max-h-[90vh] overflow-y-auto animate-slide-up">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-4xl max-h-[90vh] overflow-y-auto animate-slide-up">
         {/* Header */}
         <div className="sticky top-0 bg-[#1C1917]/85 backdrop-blur-sm border-b border-white/10 p-6 flex items-center justify-between z-10">
           <div className="flex items-center gap-4">
@@ -367,7 +369,7 @@ export function SalesmanDetailModal({ salesman, isOpen, onClose }: SalesmanDetai
                                         <option value="off">Fee nonaktif</option>
                                       </select>
                                       <input
-                                        type="number"
+                                        type="number" inputMode="numeric"
                                         min={0}
                                         max={100}
                                         step={1}
@@ -380,15 +382,16 @@ export function SalesmanDetailModal({ salesman, isOpen, onClose }: SalesmanDetai
                                           }))
                                         }
                                         placeholder={`${feeSetting?.percent ?? 2}%`}
-                                        className="glass-input !py-1 !px-2 text-xs w-16 text-right"
+                                        className="glass-input !py-1 !px-2 text-base w-20 text-right"
                                         title="Persen khusus invoice ini — kosongkan untuk ikut persen global"
                                       />
                                       <button
                                         type="button"
                                         disabled={savingSaleId === row.id}
                                         onClick={() => handlePercentSave(row.id)}
-                                        className={btnAccentSm}
+                                        className={`${btnAccentSm} min-w-[44px] min-h-[44px] justify-center`}
                                         title="Simpan persen khusus invoice ini"
+                                        aria-label="Simpan persen khusus invoice ini"
                                       >
                                         {savingSaleId === row.id ? (
                                           <Loader2 className="w-3 h-3 animate-spin" />

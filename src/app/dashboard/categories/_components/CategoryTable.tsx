@@ -258,6 +258,7 @@ export function CategoryTable({
                               <button
                                 onClick={() => onEdit(category)}
                                 className="p-2 rounded-lg hover:bg-white/10 transition-colors group"
+                                aria-label="Edit"
                                 title="Edit"
                               >
                                 <Edit className="w-4 h-4 text-stone-400 group-hover:scale-110 transition-transform" />
@@ -265,6 +266,7 @@ export function CategoryTable({
                               <button
                                 onClick={() => onDelete(category)}
                                 className="p-2 rounded-lg hover:bg-red-500/10 transition-colors group"
+                                aria-label="Hapus"
                                 title="Hapus"
                               >
                                 <Trash2 className="w-4 h-4 text-red-300 group-hover:scale-110 transition-transform" />
@@ -329,7 +331,7 @@ export function CategoryTable({
                           <h4 className="font-semibold text-stone-100">
                             {category.name}
                           </h4>
-                          <p className="text-xs text-stone-400 mt-0.5 line-clamp-1">
+                          <p className="text-xs text-stone-400 mt-0.5 line-clamp-1" title={category.description || "Tidak ada deskripsi"}>
                             {category.description || "Tidak ada deskripsi"}
                           </p>
                         </div>

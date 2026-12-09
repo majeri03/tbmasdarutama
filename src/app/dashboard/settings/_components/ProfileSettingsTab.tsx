@@ -36,6 +36,10 @@ export default function ProfileSettingsTab() {
   );
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // C-014: sebelumnya window.confirm() native — kini dua langkah
+  // (klik pertama mengunci 3 detik, klik kedua baru menghapus).
+  // HARUS di atas early return loading/unauthenticated (aturan Hooks).
+  const [confirmDeleteAvatar, setConfirmDeleteAvatar] = useState(false);
 
   const currentAvatarUrl =
     avatarUrl === undefined ? session?.user?.avatarUrl ?? null : avatarUrl;
@@ -123,7 +127,12 @@ export default function ProfileSettingsTab() {
 
   const handleDeleteAvatar = async () => {
     if (!currentAvatarUrl) return;
-    if (!window.confirm("Hapus foto profil Anda?")) return;
+    if (!confirmDeleteAvatar) {
+      setConfirmDeleteAvatar(true);
+      setTimeout(() => setConfirmDeleteAvatar(false), 3000);
+      return;
+    }
+    setConfirmDeleteAvatar(false);
     setDeleting(true);
     try {
       const res = await fetch("/api/profile/avatar", { method: "DELETE" });
@@ -195,7 +204,12 @@ export default function ProfileSettingsTab() {
                   type="button"
                   onClick={handleDeleteAvatar}
                   disabled={uploading || deleting}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#E5484D] hover:bg-[#E5484D]/10 rounded-lg transition-colors disabled:opacity-50"
+                  aria-label={confirmDeleteAvatar ? "Ketuk lagi untuk menghapus foto profil" : "Hapus foto profil"}
+                  className={`inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-sm font-medium rounded-lg transition-colors disabled:opacity-50 ${
+                    confirmDeleteAvatar
+                      ? "bg-red-600 text-white"
+                      : "text-[#E5484D] hover:bg-[#E5484D]/10"
+                  }`}
                 >
                   {deleting ? (
                     <>

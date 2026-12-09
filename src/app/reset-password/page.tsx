@@ -88,7 +88,7 @@ function ResetPasswordForm() {
 
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-[#141210]">
+      <div className="min-h-app-screen flex items-center justify-center p-6 bg-[#141210]">
         <div className="glass-card p-8 max-w-md w-full text-center">
           <div className="w-16 h-16 rounded-full bg-green-500/15 flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="w-8 h-8 text-green-400" />
@@ -108,7 +108,7 @@ function ResetPasswordForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-[#141210]">
+    <div className="min-h-app-screen flex items-center justify-center p-6 bg-[#141210]">
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={hideToast} />
       )}
@@ -139,7 +139,8 @@ function ResetPasswordForm() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-300"
+                aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] p-2.5 text-stone-400 hover:text-stone-300 flex items-center justify-center"
               >
                 {showPassword ? (
                   <EyeOff className="w-5 h-5" />
@@ -169,7 +170,8 @@ function ResetPasswordForm() {
               <button
                 type="button"
                 onClick={() => setShowConfirm(!showConfirm)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-300"
+                aria-label={showConfirm ? "Sembunyikan password" : "Tampilkan password"}
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] p-2.5 text-stone-400 hover:text-stone-300 flex items-center justify-center"
               >
                 {showConfirm ? (
                   <EyeOff className="w-5 h-5" />

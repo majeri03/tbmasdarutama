@@ -304,12 +304,12 @@ export default function StockOpnamePage() {
                         </td>
                         <td className="text-right">
                           <input
-                            type="number"
+                            type="number" inputMode="numeric"
                             min={0}
                             value={row.counted}
                             onChange={(e) => updateCounted(row.productId, e.target.value)}
                             placeholder="0"
-                            className="w-24 px-2 py-1.5 border border-white/10 rounded-lg text-right bg-white/[0.08] text-stone-100 placeholder:text-stone-500 [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
+                            className="w-28 sm:w-32 px-2 py-2.5 min-h-[44px] border border-white/10 rounded-lg text-right bg-white/[0.08] text-stone-100 placeholder:text-stone-500 [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
                           />
                         </td>
                         <td
@@ -330,7 +330,7 @@ export default function StockOpnamePage() {
                             onClick={() =>
                               setRows(rows.filter((r) => r.productId !== row.productId))
                             }
-                            className="text-[#E5484D] hover:text-red-300"
+                            className="min-w-[44px] min-h-[44px] p-2.5 text-[#E5484D] hover:text-red-300 inline-flex items-center justify-center"
                             aria-label="Hapus baris"
                           >
                             <Trash2 className="w-4 h-4" />

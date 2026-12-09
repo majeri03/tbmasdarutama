@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { MovementType } from "@prisma/client";
 import { StockStats } from "./StockStats";
@@ -81,6 +82,7 @@ export function StockClient({
   products,
   lowStockProducts,
 }: StockClientProps) {
+  const router = useRouter();
   // Toast hook
   const { toast, showToast, hideToast } = useToast();
 
@@ -95,13 +97,10 @@ export function StockClient({
   // Calculate total pages
   const totalPages = Math.ceil(initialTotal / initialLimit);
 
-  // Handle success
+  // Handle success — B-006: router.refresh() tanpa full reload.
   const handleSuccess = (message: string) => {
     showToast(message, "success");
-    setTimeout(() => {
-      const currentParams = new URLSearchParams(window.location.search);
-      window.location.href = `/dashboard/stocks?${currentParams.toString()}&t=${Date.now()}`;
-    }, 1500);
+    router.refresh();
   };
 
   // Handle error
@@ -109,11 +108,11 @@ export function StockClient({
     showToast(message, "error");
   };
 
-  // Handle page change
+  // Handle page change — B-006: tanpa full reload.
   const handlePageChange = (page: number) => {
     const params = new URLSearchParams(window.location.search);
     params.set("page", page.toString());
-    window.location.href = `/dashboard/stocks?${params.toString()}`;
+    router.replace(`/dashboard/stocks?${params.toString()}`, { scroll: false });
   };
 
   // Handle refresh with filters
@@ -128,7 +127,7 @@ export function StockClient({
     if (filters.page) params.set("page", filters.page.toString());
     if (filters.movementType) params.set("type", filters.movementType);
 
-    window.location.href = `/dashboard/stocks?${params.toString()}`;
+    router.replace(`/dashboard/stocks?${params.toString()}`, { scroll: false });
   };
 
   // Handle view movement
@@ -149,7 +148,7 @@ export function StockClient({
   };
 
   return (
-    <div className="min-h-screen p-6 space-y-6">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -175,10 +174,10 @@ export function StockClient({
         stockOutMonth={statistics.stockOutMonth}
       />
 
-      {/* Low Stock Alert */}
-      {lowStockProducts.length > 0 && (
-        <LowStockAlert products={lowStockProducts} />
-      )}
+      {/* Low Stock Alert — A-032: selalu dirender; komponen sendiri
+          menampilkan "Semua Stock Aman!" saat daftar kosong (sebelumnya
+          cabang kosong itu mati karena guard length > 0 di sini). */}
+      <LowStockAlert products={lowStockProducts} />
 
       {/* Stock Movements Table */}
       <StockTable

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createCustomer } from "@/lib/actions/customer.actions";
 import { X, Loader2 } from "lucide-react";
 import { CustomerType, type Customer } from "@prisma/client";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface QuickAddCustomerProps {
     isOpen: boolean;
@@ -18,6 +19,7 @@ interface QuickAddCustomerProps {
 }
 
 export function QuickAddCustomer({ isOpen, onClose, onSuccess, showToast }: QuickAddCustomerProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
     const [isLoading, setIsLoading] = useState(false);
     const [formData, setFormData] = useState<{
         name: string;
@@ -67,9 +69,9 @@ export function QuickAddCustomer({ isOpen, onClose, onSuccess, showToast }: Quic
                 konsisten dengan modal lain dan tetap terbaca di atas
                 kartu produk POS yang ramai; tadinya glass-card tembus
                 pandang di atas bg-black/70. */}
-            <div className="modal-overlay">
+            <div className="modal-overlay" onClick={onClose}>
                 {/* Modal */}
-                <div className="modal-container w-full max-w-md">
+                <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-md">
                     {/* Header */}
                     <div className="flex items-center justify-between p-4 border-b border-white/10">
                         <h2 className="text-lg font-semibold text-stone-100">Tambah Customer Cepat</h2>

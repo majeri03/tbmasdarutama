@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { X, Save, Loader2, Truck, Phone, Mail, MapPin } from "lucide-react";
 import { createSupplier, updateSupplier } from "@/lib/actions/supplier.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface SupplierFormModalProps {
   supplier?: {
@@ -29,6 +30,7 @@ export function SupplierFormModal({
   onSuccess,
   onError,
 }: SupplierFormModalProps) {
+  const modalRef = useModalChrome(onClose);
   const [loading, setLoading] = useState(false);
   const isEdit = !!supplier;
 
@@ -108,8 +110,8 @@ export function SupplierFormModal({
   };
 
   return (
-    <div className="modal-overlay overflow-y-auto">
-      <div className="modal-container p-6 w-full max-w-2xl animate-slide-up">
+    <div className="modal-overlay overflow-y-auto" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container p-6 w-full max-w-2xl animate-slide-up">
         <div className="flex items-start justify-between mb-6">
           <div className="flex items-center gap-3">
             <div

@@ -97,7 +97,7 @@ export const ProductSearch = forwardRef<ProductSearchHandle, ProductSearchProps>
             }
           }}
           placeholder="Cari produk (nama/kode) atau scan barcode..."
-          className="w-full pl-10 md:pl-12 pr-24 py-2 md:py-3 border border-white/15 bg-white/[0.06] text-stone-100 placeholder:text-stone-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#7F1D1D] text-sm md:text-base"
+          className="w-full pl-10 md:pl-12 pr-24 py-2 md:py-3 border border-white/15 bg-white/[0.06] text-stone-100 placeholder:text-stone-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#7F1D1D] text-base"
         />
         {isLoading ? (
           <Loader2 className="absolute right-14 top-1/2 -translate-y-1/2 w-5 h-5 text-[#E5484D] animate-spin" />

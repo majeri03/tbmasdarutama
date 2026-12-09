@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Search, Filter, Edit2, Trash2, Eye, Power, ChevronLeft, ChevronRight, RotateCcw, Undo2 } from "lucide-react";
 import { ProductStockBadge } from "./ProductStockBadge";
 import { ProductUnitDisplay } from "./ProductUnitDisplay";
@@ -151,18 +151,30 @@ export function ProductTable({
       if (urlLowStock) setLowStockFilter(urlLowStock === 'true');
     }
   }, []);
+  // B-001: debounce 400 ms — sebelumnya tiap ketikan langsung
+  // onRefresh -> full reload, input kehilangan fokus & keyboard menutup.
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, []);
+
   // Handle search
   const handleSearch = (value: string) => {
     setSearch(value);
     setCurrentPage(1);
-    onRefresh({
-      search: value,
-      page: 1,
-      categoryId: selectedCategory || undefined,
-      supplierId: selectedSupplier || undefined,
-      isActive: statusFilter,
-      lowStock: lowStockFilter,
-    });
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => {
+      onRefresh({
+        search: value,
+        page: 1,
+        categoryId: selectedCategory || undefined,
+        supplierId: selectedSupplier || undefined,
+        isActive: statusFilter,
+        lowStock: lowStockFilter,
+      });
+    }, 400);
   };
 
   // Handle filter change
@@ -191,8 +203,18 @@ export function ProductTable({
     });
   };
 
+  // B-014: sebelumnya sekali ketuk langsung mengubah status —
+  // kini dua langkah (klik pertama mengunci 3 detik).
+  const [confirmingToggleId, setConfirmingToggleId] = useState<string | null>(null);
+
   // Handle toggle status
   const handleToggleStatus = async (product: Product) => {
+    if (confirmingToggleId !== product.id) {
+      setConfirmingToggleId(product.id);
+      setTimeout(() => setConfirmingToggleId((v) => (v === product.id ? null : v)), 3000);
+      return;
+    }
+    setConfirmingToggleId(null);
     setTogglingStatus(product.id);
 
     try {
@@ -317,6 +339,7 @@ export function ProductTable({
           <button
             onClick={() => handleToggleDeleted(!showDeleted)}
             className={`btn-secondary relative ${showDeleted ? "ring-2 ring-amber-500" : ""}`}
+            aria-label="Tampilkan produk yang sudah dihapus (bisa direstore)"
             title="Tampilkan produk yang sudah dihapus (bisa direstore)"
           >
             <Undo2 className="w-4 h-4" />
@@ -555,7 +578,7 @@ export function ProductTable({
                           variant="thumbnail"
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-stone-100 truncate">
+                          <p className="font-semibold text-stone-100 truncate" title={product.name}>
                             {product.name}
                           </p>
                           <div className="flex items-center gap-2 mt-1">
@@ -636,16 +659,27 @@ export function ProductTable({
                         <button
                           onClick={() => handleToggleStatus(product)}
                           disabled={togglingStatus === product.id}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${product.isActive
-                            ? "bg-green-500/15 text-green-300 hover:bg-green-500/20"
-                            : "bg-white/10 text-stone-300 hover:bg-white/15"
-                            } ${togglingStatus === product.id
-                              ? "opacity-50 cursor-not-allowed"
-                              : ""
-                            }`}
+                          aria-label={
+                            confirmingToggleId === product.id
+                              ? `Ketuk lagi untuk ${product.isActive ? "menonaktifkan" : "mengaktifkan"} ${product.name}`
+                              : `${product.isActive ? "Nonaktifkan" : "Aktifkan"} ${product.name}`
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-semibold transition-all ${
+                            confirmingToggleId === product.id
+                              ? "bg-red-600 text-white"
+                              : product.isActive
+                                ? "bg-green-500/15 text-green-300 hover:bg-green-500/20"
+                                : "bg-white/10 text-stone-300 hover:bg-white/15"
+                          } ${togglingStatus === product.id ? "opacity-50 cursor-not-allowed" : ""}`}
                         >
                           <Power className="w-3 h-3" />
-                          <span>{product.isActive ? "Aktif" : "Nonaktif"}</span>
+                          <span>
+                            {confirmingToggleId === product.id
+                              ? "Yakin?"
+                              : product.isActive
+                                ? "Aktif"
+                                : "Nonaktif"}
+                          </span>
                         </button>
                       )}
                     </td>
@@ -658,6 +692,7 @@ export function ProductTable({
                             onClick={() => handleRestore(product)}
                             disabled={restoringId === product.id}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 text-amber-300 hover:bg-amber-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            aria-label="Pulihkan produk ke daftar"
                             title="Pulihkan produk ke daftar"
                           >
                             <RotateCcw className="w-4 h-4" />
@@ -669,6 +704,7 @@ export function ProductTable({
                           <button
                             onClick={() => onView(product)}
                             className="p-2 rounded-lg hover:bg-white/10 transition-colors group"
+                            aria-label="Lihat Detail"
                             title="Lihat Detail"
                           >
                             <Eye className="w-4 h-4 text-stone-400 group-hover:scale-110 transition-transform" />
@@ -676,6 +712,7 @@ export function ProductTable({
                           <button
                             onClick={() => onEdit(product)}
                             className="p-2 rounded-lg hover:bg-white/10 transition-colors group"
+                            aria-label="Edit"
                             title="Edit"
                           >
                             <Edit2 className="w-4 h-4 text-stone-400 group-hover:scale-110 transition-transform" />

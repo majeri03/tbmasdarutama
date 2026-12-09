@@ -375,10 +375,11 @@
       @apply px-3 py-2 text-sm;
     }
 
-    /* Smaller inputs on mobile */
+    /* Input tetap minimal 16px di HP — font <16px memicu auto-zoom
+       Safari iOS saat fokus (UI-002). Dulu text-sm di sini. */
     input[type="number"],
     input[type="text"] {
-      @apply text-sm;
+      @apply text-base;
     }
   }
 
@@ -400,6 +401,23 @@
     background: rgba(255, 255, 255, 0.3);
   }
   /* ==================== MODAL SYSTEM ==================== */
+  /* Tinggi viewport dinamis (dvh): di HP, 100vh mencakup area di balik
+     address bar browser sehingga wadah setinggi layar bisa terpotong
+     saat address bar tampil. dvh mengikuti tinggi yang terlihat.
+     Baris vh ditulis dulu sebagai fallback browser lama. */
+  .h-app-screen {
+    height: 100vh;
+    height: 100dvh;
+  }
+  .min-h-app-screen {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+  /* C-008 — Hierarki z-index (jangan ubah sembarangan):
+     sidebar desktop 30 | drawer mobile 40 | modal/dialog 50 |
+     lightbox gambar 9999 (portal) | toast 9999.
+     Modal menang atas drawer karena z lebih besar, bukan karena
+     urutan DOM. */
   .modal-overlay {
     /* WS-6b (27 Nov 2026, kaca modal): dim 70 -> 80 + blur-sm -> blur-md.
        Dengan 70, isi halaman di belakang modal masih terlalu jelas
@@ -439,6 +457,10 @@
     flex-shrink: 0;
     overflow-x: hidden;
     overflow-y: auto;
+    /* C-013: scroll di dalam modal tidak lagi merembet ke halaman
+       di belakangnya (nested scroll 3 lapis: overlay > container >
+       daftar di dalam modal). */
+    overscroll-behavior: contain;
     border-radius: 24px;
     /* Permukaan baca tinggi: solid #211E1B nyaris pekat + blur. */
     /* WS-6b (27 Nov 2026, kaca modal): 0.95 -> 0.98 supaya panel modal
@@ -451,6 +473,7 @@
       0 0 0 1px rgba(255, 255, 255, 0.06),
       inset 0 1px 0 rgba(255, 255, 255, 0.1);
     max-height: 90vh;
+    max-height: 90dvh;
     animation: modal-slide-up 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
@@ -462,6 +485,13 @@
   .modal-body {
     @apply p-6 overflow-y-auto;
     max-height: calc(90vh - 200px);
+    max-height: calc(90dvh - 200px);
+  }
+
+  /* A-030: subjudul halaman — dipakai banyak halaman tapi
+     sebelumnya tidak didefinisikan di mana pun. */
+  .page-subtitle {
+    @apply text-sm text-stone-400 mt-1;
   }
 
   .modal-footer {
@@ -560,6 +590,9 @@
   /* ==================== ACTION BUTTONS ==================== */
   .btn-icon {
     @apply p-2 rounded-lg transition-all duration-200 flex items-center justify-center;
+    /* C-016: target sentuh minimal 44px (sebelumnya 32px via p-2). */
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .btn-icon-info {
@@ -729,6 +762,13 @@
   }
 }
 
+/* C-012: indikator fokus keyboard yang terlihat di semua elemen
+   interaktif (sebelumnya tidak ada aturan :focus-visible). */
+:focus-visible {
+  outline: 2px solid #e5484d;
+  outline-offset: 2px;
+}
+
 @layer utilities {
   /* ==================== ANIMATIONS ==================== */
   .animate-slide-up {
@@ -737,6 +777,16 @@
 
   .animate-fade-in {
     animation: fade-in 0.5s ease-in-out;
+  }
+
+  /* B-027: kelas ini dipakai notifikasi/salesman/produk tapi sebelumnya
+     tidak didefinisikan (tidak berpengaruh). */
+  .animate-modal-slide-up {
+    animation: modal-slide-up 0.3s ease-out;
+  }
+
+  .animate-slide-down {
+    animation: slide-down 0.3s ease-out;
   }
 
   .animation-delay-200 {
@@ -785,6 +835,17 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

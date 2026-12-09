@@ -139,7 +139,7 @@ export default function TurnstileWidget({
     <div>
       <div ref={containerRef} />
       {loadError && (
-        <p className="text-xs text-red-500 mt-1">
+        <p className="text-xs text-[#F87171] mt-1">
           Verifikasi keamanan tidak bisa dimuat. Periksa koneksi lalu muat
           ulang halaman.
         </p>

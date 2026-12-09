@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { MessageCircle, Loader2 } from "lucide-react";
 import { getSaleById } from "@/lib/actions/sale.actions";
+import { useToast, Toast } from "@/components/ui/toast";
 import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 
@@ -39,13 +40,14 @@ export function ShareInvoiceWhatsApp({
   className = "btn-icon-success",
 }: ShareInvoiceWhatsAppProps) {
   const [loading, setLoading] = useState(false);
+  const { toast, showToast, hideToast } = useToast();
 
   const handleShare = async () => {
     setLoading(true);
     try {
       const result = await getSaleById(saleId);
       if (!result.success || !result.data) {
-        alert(result.error || "Gagal memuat invoice");
+        showToast(result.error || "Gagal memuat invoice", "error");
         return;
       }
       const sale = result.data as unknown as {
@@ -99,17 +101,19 @@ export function ShareInvoiceWhatsApp({
         : `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`;
       window.open(url, "_blank");
     } catch {
-      alert("Gagal membagikan invoice");
+      showToast("Gagal membagikan invoice", "error");
     } finally {
       setLoading(false);
     }
   };
 
   return (
+    <>
     <button
       onClick={handleShare}
       disabled={loading}
       className={className}
+      aria-label="Bagikan invoice via WhatsApp"
       title="Bagikan invoice via WhatsApp"
     >
       {loading ? (
@@ -119,5 +123,7 @@ export function ShareInvoiceWhatsApp({
       )}
       {label && <span className="hidden sm:inline">{label}</span>}
     </button>
+    {toast && <Toast message={toast.message} type={toast.type} onClose={hideToast} />}
+    </>
   );
 }

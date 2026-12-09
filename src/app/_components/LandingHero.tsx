@@ -65,7 +65,7 @@ export default function LandingHero({ landing }: Props) {
   return (
     <section
       id="home"
-      className="relative min-h-screen flex items-center justify-center overflow-hidden pt-20 scroll-mt-24"
+      className="relative min-h-dvh flex items-center justify-center overflow-hidden pt-20 scroll-mt-24"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
@@ -98,7 +98,7 @@ export default function LandingHero({ landing }: Props) {
               <button
                 onClick={goToPrevious}
                 className="absolute left-4 top-1/2 -translate-y-1/2 z-20 glass-card p-3 hover:scale-110 transition-transform"
-                aria-label="Previous slide"
+                aria-label="Slide sebelumnya"
               >
                 <ChevronLeft className="w-6 h-6 text-white" />
               </button>
@@ -106,7 +106,7 @@ export default function LandingHero({ landing }: Props) {
               <button
                 onClick={goToNext}
                 className="absolute right-4 top-1/2 -translate-y-1/2 z-20 glass-card p-3 hover:scale-110 transition-transform"
-                aria-label="Next slide"
+                aria-label="Slide berikutnya"
               >
                 <ChevronRight className="w-6 h-6 text-white" />
               </button>
@@ -117,13 +117,17 @@ export default function LandingHero({ landing }: Props) {
                   <button
                     key={index}
                     onClick={() => setCurrentIndex(index)}
-                    className={`w-3 h-3 rounded-full transition-all ${
-                      index === currentIndex
-                        ? "bg-white w-8"
-                        : "bg-white/50 hover:bg-white/70"
-                    }`}
-                    aria-label={`Go to slide ${index + 1}`}
-                  />
+                    className="min-w-[28px] min-h-[28px] p-2 flex items-center justify-center"
+                    aria-label={`Ke slide ${index + 1}`}
+                  >
+                    <span
+                      className={`block h-3 rounded-full transition-all ${
+                        index === currentIndex
+                          ? "bg-white w-8"
+                          : "bg-white/50 hover:bg-white/70 w-3"
+                      }`}
+                    />
+                  </button>
                 ))}
               </div>
             </>

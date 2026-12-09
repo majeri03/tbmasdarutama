@@ -88,6 +88,14 @@ export default function DebtsReportPage() {
       onPrint={reportData ? handlePrint : undefined}
       isLoading={isLoading}
     >
+      {/* A-027: error generate baru sebelumnya tidak tampil bila data
+          lama masih ada (error hanya dirender di cabang kosong) — kini
+          muncul peringatan bahwa data di bawah adalah hasil sebelumnya. */}
+      {error && reportData && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200" role="alert">
+          {error} — menampilkan data laporan sebelumnya.
+        </div>
+      )}
       {reportData ? (
         <>
           <div className="mb-4 flex gap-3 justify-end print:hidden">

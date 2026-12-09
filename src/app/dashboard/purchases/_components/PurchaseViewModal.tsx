@@ -4,6 +4,7 @@ import { X, Calendar, User, Package, DollarSign, FileText } from "lucide-react";
 import { PurchaseData } from "@/types/purchase";
 import { PurchaseStatusBadge } from "./PurchaseStatusBadge";
 import { formatCurrency } from "@/lib/utils/pos-helpers";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface PurchaseViewModalProps {
   isOpen: boolean;
@@ -12,11 +13,12 @@ interface PurchaseViewModalProps {
 }
 
 export function PurchaseViewModal({ isOpen, onClose, purchase }: PurchaseViewModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   if (!isOpen || !purchase) return null;
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-4xl max-h-[90vh] flex flex-col">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-4xl max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-white/10">
           <div>

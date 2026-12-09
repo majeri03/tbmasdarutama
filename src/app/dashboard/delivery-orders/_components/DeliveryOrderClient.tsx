@@ -25,6 +25,7 @@ export function DeliveryOrderClient() {
     });
 
     const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState<DeliveryStatus | "ALL">("ALL");
     const [dateFrom, setDateFrom] = useState("");
@@ -54,11 +55,16 @@ export function DeliveryOrderClient() {
 
     const loadData = async () => {
         setIsLoading(true);
+        setLoadError(null);
         try {
             const [ordersResult, statsResult] = await Promise.all([
                 getAllDeliveryOrders(),
                 getDeliveryOrderStatistics(),
             ]);
+
+            if (!ordersResult.success) {
+                setLoadError(ordersResult.error || "Gagal memuat surat jalan.");
+            }
 
             if (ordersResult.success && ordersResult.data) {
                 setDeliveryOrders(ordersResult.data);
@@ -69,6 +75,7 @@ export function DeliveryOrderClient() {
             }
         } catch (error) {
             console.error("Error loading delivery orders:", error);
+            setLoadError("Gagal memuat surat jalan. Periksa koneksi lalu coba lagi.");
         } finally {
             setIsLoading(false);
         }
@@ -104,9 +111,14 @@ export function DeliveryOrderClient() {
         }
 
         if (dateTo) {
+            // A-007 (perbaikan logika filter sisi klien): "Sampai tanggal"
+            // harus mencakup seluruh hari itu — new Date("2026-12-09")
+            // = pukul 00:00, jadi DO di tanggal itu ikut terbuang.
+            // Pola yang sama sudah benar di CashClient (akhir hari).
+            const endOfDay = new Date(`${dateTo}T23:59:59.999`);
             filtered = filtered.filter(
                 (order) =>
-                    new Date(order.deliveryDate) <= new Date(dateTo)
+                    new Date(order.deliveryDate) <= endOfDay
             );
         }
 
@@ -134,7 +146,9 @@ export function DeliveryOrderClient() {
     };
 
     const handlePrint = (order: DeliveryOrderData) => {
-        printDeliveryOrder(order);
+        printDeliveryOrder(order).then((ok) => {
+            if (!ok) showToast("Gagal mencetak surat jalan.", "error");
+        });
     };
 
     const handleSuccess = () => {
@@ -151,10 +165,27 @@ export function DeliveryOrderClient() {
 
     if (isLoading) {
         return (
-            <div className="flex items-center justify-center min-h-screen">
+            <div className="flex items-center justify-center min-h-[50vh]">
                 <div className="text-center">
                     <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#E5484D] mx-auto"></div>
                     <p className="mt-4 text-stone-400">Memuat data...</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (loadError) {
+        return (
+            <div className="space-y-6">
+                <div>
+                    <h1 className="text-2xl font-semibold tracking-tight text-stone-100">Surat Jalan</h1>
+                    <p className="text-stone-400 mt-1">Kelola surat jalan dan tracking pengiriman</p>
+                </div>
+                <div className="glass-card p-8 text-center">
+                    <p className="text-stone-200 font-medium">{loadError}</p>
+                    <button onClick={loadData} className="btn-primary mt-4 min-h-[44px]">
+                        Coba lagi
+                    </button>
                 </div>
             </div>
         );
@@ -243,6 +274,7 @@ export function DeliveryOrderClient() {
                     <div className="mt-3 flex items-center justify-between">
                         <p className="text-sm text-stone-400">
                             Menampilkan {filteredOrders.length} dari {deliveryOrders.length} surat jalan
+                            {deliveryOrders.length >= 50 && " (50 terbaru — persempit dengan filter tanggal untuk mencari yang lebih lama)"}
                         </p>
                         <button
                             onClick={clearFilters}
@@ -278,6 +310,7 @@ export function DeliveryOrderClient() {
                     setSelectedOrderId(null);
                 }}
                 deliveryOrderId={selectedOrderId}
+                notify={showToast}
             />
 
             <ReceiveDeliveryModal
@@ -313,6 +346,7 @@ export function DeliveryOrderClient() {
                 }}
                 onSuccess={handleSuccess}
                 deliveryOrder={selectedOrder}
+                notify={showToast}
             />
             {toast && (
                 <Toast

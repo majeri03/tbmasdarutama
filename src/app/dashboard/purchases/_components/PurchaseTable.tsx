@@ -91,6 +91,7 @@ export function PurchaseTable({ purchases, onView, onEdit, onDelete, onReceive }
                     <button
                       onClick={() => onView(purchase)}
                       className="p-2 hover:bg-white/10 rounded-lg transition-colors group"
+                      aria-label="Lihat Detail"
                       title="Lihat Detail"
                     >
                       <Eye className="w-4 h-4 text-stone-400 group-hover:text-stone-200" />
@@ -101,6 +102,7 @@ export function PurchaseTable({ purchases, onView, onEdit, onDelete, onReceive }
                         <button
                           onClick={() => onReceive(purchase)}
                           className="p-2 hover:bg-green-500/10 rounded-lg transition-colors group"
+                          aria-label="Terima Barang"
                           title="Terima Barang"
                         >
                           <CheckCircle className="w-4 h-4 text-stone-400 group-hover:text-green-400" />
@@ -108,6 +110,7 @@ export function PurchaseTable({ purchases, onView, onEdit, onDelete, onReceive }
                         <button
                           onClick={() => onEdit(purchase)}
                           className="p-2 hover:bg-white/10 rounded-lg transition-colors group"
+                          aria-label="Edit"
                           title="Edit"
                         >
                           <Edit className="w-4 h-4 text-stone-400 group-hover:text-stone-200" />
@@ -119,6 +122,7 @@ export function PurchaseTable({ purchases, onView, onEdit, onDelete, onReceive }
                       <button
                         onClick={() => onDelete(purchase)}
                         className="p-2 hover:bg-red-500/10 rounded-lg transition-colors group"
+                        aria-label="Hapus"
                         title="Hapus"
                       >
                         <Trash2 className="w-4 h-4 text-stone-400 group-hover:text-red-300" />

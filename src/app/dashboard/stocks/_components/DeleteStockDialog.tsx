@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { X, AlertTriangle, Trash2, Loader2 } from "lucide-react";
 import { deleteStockMovement } from "@/lib/actions/stock.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface StockMovement {
   id: string;
@@ -26,6 +27,7 @@ export function DeleteStockDialog({
   onSuccess,
   onError,
 }: DeleteStockDialogProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [loading, setLoading] = useState(false);
   const [confirmText, setConfirmText] = useState("");
 
@@ -79,7 +81,7 @@ export function DeleteStockDialog({
         />
 
         {/* Dialog */}
-        <div className="relative bg-white rounded-2xl shadow-2xl max-w-md w-full">
+        <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="relative bg-white rounded-2xl shadow-2xl max-w-md w-full">
           {/* Header */}
           <div className="bg-red-50 border-b border-red-200 px-6 py-4 flex items-center justify-between rounded-t-2xl">
             <div className="flex items-center gap-3">

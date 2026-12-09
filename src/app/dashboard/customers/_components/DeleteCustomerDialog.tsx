@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, Trash2, AlertTriangle } from "lucide-react";
 import { deleteCustomer } from "@/lib/actions/customer.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface DeleteCustomerDialogProps {
   customer: {
@@ -23,6 +24,7 @@ export function DeleteCustomerDialog({
   onSuccess,
   onError,
 }: DeleteCustomerDialogProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [loading, setLoading] = useState(false);
 
   const handleDelete = async () => {
@@ -48,18 +50,18 @@ export function DeleteCustomerDialog({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="glass-card w-full max-w-md p-6 animate-slide-up">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="glass-card w-full max-w-md p-6 animate-slide-up">
         {/* Header */}
         <div className="flex items-start gap-4 mb-6">
           <div className="w-12 h-12 rounded-xl bg-red-100 flex items-center justify-center flex-shrink-0">
             <AlertTriangle className="w-6 h-6 text-red-600" />
           </div>
           <div className="flex-1">
-            <h3 className="text-xl font-bold text-gray-900 mb-1">
+            <h3 className="text-xl font-bold text-stone-100 mb-1">
               Hapus Customer
             </h3>
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-stone-400">
               Apakah Anda yakin ingin menghapus customer ini?
             </p>
           </div>

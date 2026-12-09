@@ -8,12 +8,14 @@ import { getSuppliers } from "@/lib/actions/supplier.actions";
 import { PurchaseData, PurchaseProduct, PurchaseItem } from "@/types/purchase";
 import { PaymentMethod } from "@prisma/client";
 import { formatCurrency } from "@/lib/utils/pos-helpers";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface PurchaseFormModalProps {
     isOpen: boolean;
     onClose: () => void;
     onSuccess: () => void;
     purchase?: PurchaseData;
+  notify?: (message: string, type: "success" | "error" | "info") => void;
 }
 
 interface Supplier {
@@ -25,12 +27,16 @@ interface Supplier {
     isActive: boolean;
 }
 
-export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: PurchaseFormModalProps) {
+export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase, notify: notifyProp }: PurchaseFormModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
     const [isLoading, setIsLoading] = useState(false);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [products, setProducts] = useState<PurchaseProduct[]>([]);
     const [searchProduct, setSearchProduct] = useState("");
     const { showToast } = useToast();
+  // Pola notify (seperti modal DO): toast milik induk supaya tetap
+  // tampil setelah modal ditutup; fallback ke toast lokal bila dipakai sendiri.
+  const notify = notifyProp ?? showToast;
 
     // Form states
     const [supplierId, setSupplierId] = useState(purchase?.supplier.id || "");
@@ -181,12 +187,12 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
         e.preventDefault();
 
         if (!supplierId) {
-            showToast("Pilih supplier terlebih dahulu", "error");
+            notify("Pilih supplier terlebih dahulu", "error");
             return;
         }
 
         if (items.length === 0) {
-            showToast("Tambahkan minimal 1 produk", "error");
+            notify("Tambahkan minimal 1 produk", "error");
             return;
         }
 
@@ -216,14 +222,14 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                 : await createPurchase(input);
 
             if (result.success) {
-                showToast(result.message || "Purchase Order berhasil disimpan", "success");
+                notify(result.message || "Purchase Order berhasil disimpan", "success");
                 onSuccess();
                 onClose();
             } else {
-                showToast(result.error || "Gagal menyimpan Purchase Order", "error");
+                notify(result.error || "Gagal menyimpan Purchase Order", "error");
             }
         } catch {
-            showToast("Terjadi kesalahan", "error");
+            notify("Terjadi kesalahan", "error");
         } finally {
             setIsLoading(false);
         }
@@ -239,8 +245,8 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
     );
 
     return (
-        <div className="modal-overlay">
-            <div className="modal-container w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div className="modal-overlay" onClick={onClose}>
+            <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-6xl max-h-[90vh] flex flex-col">
                 {/* Header */}
                 <div className="flex items-center justify-between p-4 border-b border-white/10">
                     <h2 className="text-xl font-semibold text-stone-100">
@@ -302,11 +308,13 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                                 placeholder="Ketik nama atau kode produk..."
                                 className="glass-input pl-10"
                             />
-                        </div>
 
-                        {/* Product Dropdown */}
+                        {/* Product Dropdown — A-020: sebelumnya di LUAR div
+                            relative, jadi posisinya mengacu ke .modal-body
+                            (lebar modal, z-10 tertutup tabel); kini menempel
+                            tepat di bawah input. */}
                         {searchProduct && filteredProducts.length > 0 && (
-                            <div className="absolute z-10 w-full mt-1 glass-card max-h-60 overflow-y-auto">
+                            <div className="absolute z-20 left-0 right-0 mt-1 glass-card max-h-60 overflow-y-auto">
                                 {filteredProducts.map((product) => (
                                     <button
                                         key={product.id}
@@ -326,6 +334,7 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                                 ))}
                             </div>
                         )}
+                        </div>
                     </div>
 
                     {/* Items Table */}
@@ -361,7 +370,7 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                                                     </td>
                                                     <td className="px-3 py-2">
                                                         <input
-                                                            type="number"
+                                                            type="number" inputMode="numeric"
                                                             min="1"
                                                             value={item.quantity}
                                                             onChange={(e) =>
@@ -385,7 +394,7 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                                                     </td>
                                                     <td className="px-3 py-2">
                                                         <input
-                                                            type="number"
+                                                            type="number" inputMode="numeric"
                                                             min="0"
                                                             value={item.unitPrice}
                                                             onChange={(e) =>
@@ -396,7 +405,7 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                                                     </td>
                                                     <td className="px-3 py-2">
                                                         <input
-                                                            type="number"
+                                                            type="number" inputMode="numeric"
                                                             min="0"
                                                             value={item.discount}
                                                             onChange={(e) =>
@@ -450,7 +459,7 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                             <div className="flex items-center gap-2">
                                 <label className="text-sm font-medium text-stone-300">Diskon:</label>
                                 <input
-                                    type="number"
+                                    type="number" inputMode="numeric"
                                     min="0"
                                     value={discount}
                                     onChange={(e) => setDiscount(parseFloat(e.target.value) || 0)}
@@ -461,7 +470,7 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                             <div className="flex items-center gap-2">
                                 <label className="text-sm font-medium text-stone-300">Pajak:</label>
                                 <input
-                                    type="number"
+                                    type="number" inputMode="numeric"
                                     min="0"
                                     value={tax}
                                     onChange={(e) => setTax(parseFloat(e.target.value) || 0)}
@@ -491,7 +500,7 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase }: Purc
                             <div>
                                 <label className="label mb-2">Dibayar</label>
                                 <input
-                                    type="number"
+                                    type="number" inputMode="numeric"
                                     min="0"
                                     max={grandTotal}
                                     value={paidAmount}

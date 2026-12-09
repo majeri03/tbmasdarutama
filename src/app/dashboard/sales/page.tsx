@@ -280,8 +280,11 @@ export default function SalesPage() {
 
             {/* Error */}
             {error && (
-                <div className="p-4 bg-red-500/10 border border-red-500/25 rounded-lg text-red-300">
-                    {error}
+                <div className="p-4 bg-red-500/10 border border-red-500/25 rounded-lg text-red-300 flex flex-col sm:flex-row items-center gap-3">
+                    <p className="flex-1">{error}</p>
+                    <button onClick={loadSales} className="btn-primary min-h-[44px] whitespace-nowrap">
+                        Coba lagi
+                    </button>
                 </div>
             )}
 
@@ -352,6 +355,7 @@ export default function SalesPage() {
                                                 <button
                                                     onClick={() => handleShowInvoice(sale.id)}
                                                     className="btn-icon-success"
+                                                    aria-label="Cetak Invoice"
                                                     title="Cetak Invoice"
                                                 >
                                                     <FileText className="w-4 h-4" />
@@ -361,6 +365,7 @@ export default function SalesPage() {
                                                     <button
                                                         onClick={() => setEditSaleId(sale.id)}
                                                         className="btn-icon"
+                                                        aria-label="Edit transaksi (ADMIN)"
                                                         title="Edit transaksi (ADMIN)"
                                                     >
                                                         <Pencil className="w-4 h-4" />

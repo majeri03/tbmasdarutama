@@ -50,7 +50,7 @@ export default function ForgotPasswordPage() {
   // Success State
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4 relative bg-[#141210]">
+      <div className="min-h-app-screen flex items-center justify-center p-4 relative bg-[#141210]">
         {/* Success Card */}
         <div className="glass-card rounded-[24px] p-8 max-w-md w-full text-center relative z-10 animate-slide-up">
           <div className="w-16 h-16 rounded-full bg-green-500/15 flex items-center justify-center mx-auto mb-4">
@@ -78,7 +78,7 @@ export default function ForgotPasswordPage() {
 
   // Form State
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative bg-[#141210]">
+    <div className="min-h-app-screen flex items-center justify-center p-4 relative bg-[#141210]">
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={hideToast} />
       )}

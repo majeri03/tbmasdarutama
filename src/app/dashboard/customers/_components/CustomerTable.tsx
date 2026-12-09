@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import {
     Search,
     Filter,
@@ -42,6 +43,7 @@ interface CustomerTableProps {
     onEdit: (customer: Customer) => void;
     onDelete: (customer: Customer) => void;
     onToggleStatus: (customer: Customer) => void;
+    confirmingToggleId?: string | null;
     onRefresh: (filters: {
         search?: string;
         page?: number;
@@ -59,8 +61,10 @@ export function CustomerTable({
     onEdit,
     onDelete,
     onToggleStatus,
+    confirmingToggleId,
     onRefresh,
 }: CustomerTableProps) {
+    const router = useRouter();
     const [search, setSearch] = useState("");
     const [typeFilter, setTypeFilter] = useState<CustomerType | "">("");
     const [statusFilter, setStatusFilter] = useState<string>("");
@@ -162,8 +166,8 @@ export function CustomerTable({
         setTypeFilter("");
         setStatusFilter("");
 
-        // Then navigate to clean URL
-        window.location.href = "/dashboard/customers";
+        // Then navigate to clean URL (B-006: tanpa full reload)
+        router.replace("/dashboard/customers", { scroll: false });
     };
 
     // ✅ Check if any filter is active
@@ -383,12 +387,27 @@ export function CustomerTable({
                                         <td className="px-6 py-4 whitespace-nowrap">
                                             <button
                                                 onClick={() => onToggleStatus(customer)}
-                                                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all ${customer.isActive
-                                                    ? "bg-green-500/10 text-green-300 border border-green-500/25 hover:bg-green-500/15"
-                                                    : "bg-red-500/10 text-red-300 border border-red-500/25 hover:bg-red-500/15"
-                                                    }`}
+                                                aria-label={
+                                                    confirmingToggleId === customer.id
+                                                        ? `Ketuk lagi untuk ${customer.isActive ? "menonaktifkan" : "mengaktifkan"} ${customer.name}`
+                                                        : `${customer.isActive ? "Nonaktifkan" : "Aktifkan"} ${customer.name}`
+                                                }
+                                                title={
+                                                    confirmingToggleId === customer.id
+                                                        ? "Ketuk lagi untuk mengonfirmasi"
+                                                        : "Ketuk untuk mengubah status"
+                                                }
+                                                className={`inline-flex items-center gap-1.5 px-3 py-1 min-h-[44px] rounded-full text-xs font-semibold transition-all ${
+                                                    confirmingToggleId === customer.id
+                                                        ? "bg-red-600 text-white border border-red-600"
+                                                        : customer.isActive
+                                                          ? "bg-green-500/10 text-green-300 border border-green-500/25 hover:bg-green-500/15"
+                                                          : "bg-red-500/10 text-red-300 border border-red-500/25 hover:bg-red-500/15"
+                                                }`}
                                             >
-                                                {customer.isActive ? (
+                                                {confirmingToggleId === customer.id ? (
+                                                    <>Yakin?</>
+                                                ) : customer.isActive ? (
                                                     <>
                                                         <CheckCircle className="w-3 h-3" />
                                                         Aktif
@@ -409,6 +428,7 @@ export function CustomerTable({
                                                 <button
                                                     onClick={() => onView(customer)}
                                                     className="p-2 hover:bg-white/10 text-stone-400 rounded-lg transition-colors"
+                                                    aria-label="Lihat Detail"
                                                     title="Lihat Detail"
                                                 >
                                                     <Eye className="w-4 h-4" />
@@ -418,6 +438,7 @@ export function CustomerTable({
                                                 <button
                                                     onClick={() => onEdit(customer)}
                                                     className="p-2 hover:bg-white/10 text-stone-400 rounded-lg transition-colors"
+                                                    aria-label="Edit"
                                                     title="Edit"
                                                 >
                                                     <Edit className="w-4 h-4" />
@@ -427,6 +448,7 @@ export function CustomerTable({
                                                 <button
                                                     onClick={() => onDelete(customer)}
                                                     className="p-2 hover:bg-red-500/10 text-red-300 rounded-lg transition-colors"
+                                                    aria-label="Hapus"
                                                     title="Hapus"
                                                 >
                                                     <Trash2 className="w-4 h-4" />

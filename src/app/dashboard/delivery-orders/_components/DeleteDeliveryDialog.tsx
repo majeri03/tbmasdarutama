@@ -5,12 +5,14 @@ import { X, AlertTriangle, Trash2 } from "lucide-react";
 import { DeliveryOrderData } from "@/types/delivery-order";
 import { deleteDeliveryOrder } from "@/lib/actions/delivery-order.actions";
 import { useToast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface DeleteDeliveryDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
   deliveryOrder: DeliveryOrderData | null;
+  notify?: (message: string, type: "success" | "error" | "info") => void;
 }
 
 export function DeleteDeliveryDialog({
@@ -18,9 +20,14 @@ export function DeleteDeliveryDialog({
   onClose,
   onSuccess,
   deliveryOrder,
+  notify: notifyProp,
 }: DeleteDeliveryDialogProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
   const { showToast } = useToast();
+  // Pola notify (seperti modal DO): toast milik induk supaya tetap
+  // tampil setelah modal ditutup; fallback ke toast lokal bila dipakai sendiri.
+  const notify = notifyProp ?? showToast;
 
   if (!isOpen || !deliveryOrder) return null;
 
@@ -31,26 +38,26 @@ export function DeleteDeliveryDialog({
       const result = await deleteDeliveryOrder(deliveryOrder.id);
 
       if (result.success) {
-        showToast(
+        notify(
           result.message || "Surat jalan berhasil dihapus",
           "success"
         );
         onSuccess();
         onClose();
       } else {
-        showToast(result.error || "Gagal menghapus surat jalan", "error");
+        notify(result.error || "Gagal menghapus surat jalan", "error");
       }
     } catch (error) {
       console.error("Error deleting delivery order:", error);
-      showToast("Terjadi kesalahan", "error");
+      notify("Terjadi kesalahan", "error");
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div className="bg-[#1C1917] rounded-xl w-full max-w-md">
+    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="bg-[#1C1917] rounded-xl w-full max-w-md">
         {/* Header */}
         <div className="border-b border-white/10 px-6 py-4 flex items-center justify-between">
           <h2 className="text-xl font-bold text-stone-100 flex items-center gap-2">

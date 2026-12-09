@@ -164,7 +164,7 @@ export default function SuppliersPage() {
   };
 
   return (
-    <div className="min-h-screen p-6">
+    <div>
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Header */}
         <div className="glass-card p-6 animate-slide-up">

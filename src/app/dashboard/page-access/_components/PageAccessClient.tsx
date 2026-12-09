@@ -24,8 +24,19 @@ export default function PageAccessClient({ initialMatrix }: PageAccessClientProp
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
+  // B-020: sebelumnya sekali ketuk langsung mengubah hak akses
+  // (salah ketuk bisa mengunci role dari halaman) — kini dua langkah.
+  const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
+
   const toggle = async (pageKey: string, role: Role, curr: boolean) => {
-    const updatingKey = `${pageKey}-${role}`;
+    const toggleKey = `${pageKey}-${role}`;
+    if (confirmingKey !== toggleKey) {
+      setConfirmingKey(toggleKey);
+      setTimeout(() => setConfirmingKey((v) => (v === toggleKey ? null : v)), 3000);
+      return;
+    }
+    setConfirmingKey(null);
+    const updatingKey = toggleKey;
     setUpdating(updatingKey);
     setError(null);
     setMsg(null);
@@ -92,22 +103,32 @@ export default function PageAccessClient({ initialMatrix }: PageAccessClientProp
                     <button
                       onClick={() => toggle(page.key, Role.ADMIN, !!rAdmin?.enabled)}
                       disabled={updating !== null}
-                      className={`px-3 py-1 rounded text-xs font-bold text-white transition ${
-                        rAdmin?.enabled ? "bg-[#7F1D1D] hover:bg-[#991B1B]" : "bg-stone-600 hover:bg-stone-500"
+                      aria-label={confirmingKey === `${page.key}-ADMIN` ? "Ketuk lagi untuk mengubah akses Admin" : `Ubah akses Admin untuk ${page.key}`}
+                      className={`min-w-[64px] min-h-[44px] px-3 py-2.5 rounded text-xs font-bold text-white transition ${
+                        confirmingKey === `${page.key}-ADMIN`
+                          ? "bg-red-600"
+                          : rAdmin?.enabled
+                            ? "bg-[#7F1D1D] hover:bg-[#991B1B]"
+                            : "bg-stone-600 hover:bg-stone-500"
                       } ${updating === `${page.key}-ADMIN` ? "opacity-50" : ""}`}
                     >
-                      {rAdmin?.enabled ? "AKTIF" : "NONAKTIF"}
+                      {confirmingKey === `${page.key}-ADMIN` ? "YAKIN?" : rAdmin?.enabled ? "AKTIF" : "NONAKTIF"}
                     </button>
                   </td>
                   <td className="px-6 py-4 text-center">
                     <button
                       onClick={() => toggle(page.key, Role.KASIR, !!rKasir?.enabled)}
                       disabled={updating !== null}
-                      className={`px-3 py-1 rounded text-xs font-bold text-white transition ${
-                        rKasir?.enabled ? "bg-[#7F1D1D] hover:bg-[#991B1B]" : "bg-stone-600 hover:bg-stone-500"
+                      aria-label={confirmingKey === `${page.key}-KASIR` ? "Ketuk lagi untuk mengubah akses Kasir" : `Ubah akses Kasir untuk ${page.key}`}
+                      className={`min-w-[64px] min-h-[44px] px-3 py-2.5 rounded text-xs font-bold text-white transition ${
+                        confirmingKey === `${page.key}-KASIR`
+                          ? "bg-red-600"
+                          : rKasir?.enabled
+                            ? "bg-[#7F1D1D] hover:bg-[#991B1B]"
+                            : "bg-stone-600 hover:bg-stone-500"
                       } ${updating === `${page.key}-KASIR` ? "opacity-50" : ""}`}
                     >
-                      {rKasir?.enabled ? "AKTIF" : "NONAKTIF"}
+                      {confirmingKey === `${page.key}-KASIR` ? "YAKIN?" : rKasir?.enabled ? "AKTIF" : "NONAKTIF"}
                     </button>
                   </td>
                   <td className="px-6 py-4 text-sm text-stone-400">

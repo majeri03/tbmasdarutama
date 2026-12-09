@@ -46,3 +46,7 @@ next-env.d.ts
 # IDE files
 .idea/
 *.iml
+e2e/.auth/
+test-results/
+playwright-report/
+playwright/.cache/

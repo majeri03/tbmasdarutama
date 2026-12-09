@@ -12,6 +12,7 @@ import { SalesmanDetailModal } from "./SalesmanDetailModal";
 import { hasMinimumRole } from "@/lib/utils/role";
 import { useToast } from "@/components/ui/toast";
 import { Toast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 // WS-8 (25 Nov 2026) — desain ulang tampilan daftar salesman: tabel rapi
 // + filter/pencarian + ringkasan total. LOGIKA TIDAK BERUBAH: semua aksi
@@ -74,6 +75,7 @@ export default function SalesmenManager() {
   // (pola yang sama dengan DeleteSaleDialog dkk) supaya konfirmasi selalu
   // terlihat dan bisa diklik.
   const [deleteTarget, setDeleteTarget] = useState<SalesmanRow | null>(null);
+  const modalRef = useModalChrome(() => setDeleteTarget(null), deleteTarget !== null);
   const [deleting, setDeleting] = useState(false);
 
   // Filter & urutan tampilan (hanya di sisi klien — tidak mengubah data).
@@ -374,7 +376,7 @@ export default function SalesmenManager() {
               <div>
                 <label className="label">Persen fee (%)</label>
                 <input
-                  type="number"
+                  type="number" inputMode="numeric"
                   min={0}
                   max={100}
                   step={1}
@@ -525,6 +527,7 @@ export default function SalesmenManager() {
                         type="button"
                         onClick={() => setDetailSalesman(s)}
                         className="text-[#E5484D] hover:underline text-left font-semibold"
+                        aria-label="Klik untuk melihat detail penjualan & fee"
                         title="Klik untuk melihat detail penjualan & fee"
                       >
                         {s.name}
@@ -552,6 +555,7 @@ export default function SalesmenManager() {
                         className={`text-xs font-medium px-2 py-1 rounded-full ${
                           s.isActive ? "bg-green-500/15 text-green-300" : "bg-white/10 text-stone-400"
                         }`}
+                        aria-label="Klik untuk mengubah status"
                         title="Klik untuk mengubah status"
                       >
                         {s.isActive ? "Aktif" : "Nonaktif"}
@@ -599,6 +603,7 @@ export default function SalesmenManager() {
                           type="button"
                           onClick={() => setDetailSalesman(s)}
                           className="btn-secondary !py-1 !px-3 text-xs mr-2 inline-flex items-center gap-1"
+                          aria-label="Lihat detail penjualan & fee salesman ini"
                           title="Lihat detail penjualan & fee salesman ini"
                         >
                           <Eye className="w-3 h-3" /> Detail
@@ -654,8 +659,8 @@ export default function SalesmenManager() {
 
       {/* Modal konfirmasi hapus (batch 6 item 166) */}
       {deleteTarget && (
-        <div className="modal-overlay">
-          <div className="modal-container max-w-md animate-modal-slide-up">
+        <div className="modal-overlay" onClick={() => setDeleteTarget(null)}>
+          <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container max-w-md animate-modal-slide-up">
             <div className="modal-header bg-[#7F1D1D]">
               <h2 className="text-xl font-bold text-white flex items-center gap-2">
                 <Trash2 className="w-5 h-5" />

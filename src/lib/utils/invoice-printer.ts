@@ -517,7 +517,7 @@ export const generateInvoiceHtml = (sale: InvoiceData, storeSetting: StoreSettin
  * (umum di browser HP). Iframe dibuat selebar A4 supaya hasil cetak di HP
  * sama dengan di desktop, lalu dihapus setelah print selesai.
  */
-const printViaHiddenIframe = (htmlContent: string) => {
+const printViaHiddenIframe = (htmlContent: string): boolean => {
     const iframe = document.createElement("iframe");
     iframe.style.position = "fixed";
     iframe.style.left = "-9999px";
@@ -535,9 +535,10 @@ const printViaHiddenIframe = (htmlContent: string) => {
 
     const doc = iframe.contentDocument;
     if (!doc) {
+        // C-014: sebelumnya alert() native — kini kembalikan false
+        // supaya pemanggil menampilkan toast.
         document.body.removeChild(iframe);
-        alert("Gagal membuka cetakan. Coba lagi.");
-        return;
+        return false;
     }
     doc.open();
     doc.write(htmlContent);
@@ -545,16 +546,17 @@ const printViaHiddenIframe = (htmlContent: string) => {
     const win = iframe.contentWindow;
     if (!win) {
         cleanup();
-        return;
+        return false;
     }
     window.setTimeout(() => {
         win.focus();
         win.print();
         cleanup();
     }, 500);
+    return true;
 };
 
-export const printInvoice = (sale: InvoiceData, storeSetting: StoreSetting, customLayout?: CustomLayout) => {
+export const printInvoice = (sale: InvoiceData, storeSetting: StoreSetting, customLayout?: CustomLayout): boolean => {
     const htmlContent = generateInvoiceHtml(sale, storeSetting, customLayout);
 
     const htmlWithScript = htmlContent.replace('</body>', `
@@ -591,10 +593,10 @@ export const printInvoice = (sale: InvoiceData, storeSetting: StoreSetting, cust
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
         // Pop-up diblokir (umum di HP): cetak lewat iframe tersembunyi.
-        printViaHiddenIframe(htmlWithScript);
-        return;
+        return printViaHiddenIframe(htmlWithScript);
     }
 
     printWindow.document.write(htmlWithScript);
     printWindow.document.close();
+    return true;
 };

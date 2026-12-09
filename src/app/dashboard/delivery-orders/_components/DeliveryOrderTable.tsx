@@ -154,6 +154,7 @@ export function DeliveryOrderTable({
                     <button
                       onClick={() => onView(order)}
                       className="p-2 text-stone-400 hover:bg-white/10 rounded-lg transition-colors"
+                      aria-label="Lihat Detail"
                       title="Lihat Detail"
                     >
                       <Eye className="w-4 h-4" />
@@ -161,6 +162,7 @@ export function DeliveryOrderTable({
                     <button
                       onClick={() => onPrint(order)}
                       className="p-2 text-stone-400 hover:bg-white/10 rounded-lg transition-colors"
+                      aria-label="Print Surat Jalan"
                       title="Print Surat Jalan"
                     >
                       <Printer className="w-4 h-4" />
@@ -169,6 +171,7 @@ export function DeliveryOrderTable({
                       <button
                         onClick={() => onEdit(order)}
                         className="p-2 text-stone-400 hover:bg-white/10 rounded-lg transition-colors"
+                        aria-label="Edit Surat Jalan (Admin/Superadmin)"
                         title="Edit Surat Jalan (Admin/Superadmin)"
                       >
                         <Pencil className="w-4 h-4" />
@@ -193,6 +196,7 @@ export function DeliveryOrderTable({
                       <button
                         onClick={() => onDelete(order)}
                         className="p-2 text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
+                        aria-label="Hapus"
                         title="Hapus"
                       >
                         <Trash2 className="w-4 h-4" />

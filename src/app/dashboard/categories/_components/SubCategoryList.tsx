@@ -102,6 +102,7 @@ export function SubCategoryList({
                   <button
                     onClick={() => onEditSubCategory(subCategory)}
                     className="p-1.5 rounded-lg hover:bg-white/10 transition-colors opacity-0 group-hover:opacity-100"
+                    aria-label="Edit"
                     title="Edit"
                   >
                     <Edit className="w-3.5 h-3.5 text-stone-400" />
@@ -109,6 +110,7 @@ export function SubCategoryList({
                   <button
                     onClick={() => onDeleteSubCategory(subCategory)}
                     className="p-1.5 rounded-lg hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100"
+                    aria-label="Hapus"
                     title="Hapus"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-red-300" />

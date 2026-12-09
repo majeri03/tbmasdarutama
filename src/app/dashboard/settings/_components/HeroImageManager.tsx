@@ -7,6 +7,7 @@ import { HeroImage } from "@/types/settings";
 import { Toast, useToast } from "@/components/ui/toast";
 import Image from "next/image";
 import { compressImageFile } from "@/lib/utils/image-compress";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface Props {
     landingId: string;
@@ -18,6 +19,7 @@ export default function HeroImageManager({ landingId, onUpdate }: Props) {
     const [uploading, setUploading] = useState(false);
     const [draggingId, setDraggingId] = useState<string | null>(null);
     const [deleteModalId, setDeleteModalId] = useState<string | null>(null);
+    const modalRef = useModalChrome(() => setDeleteModalId(null), deleteModalId !== null);
 
     const { toast, showToast, hideToast } = useToast();
 
@@ -219,6 +221,7 @@ export default function HeroImageManager({ landingId, onUpdate }: Props) {
                                 <button
                                     onClick={() => setDeleteModalId(image.id)}
                                     className="btn-icon-danger opacity-0 group-hover:opacity-100 transition-opacity"
+                                    aria-label="Hapus gambar"
                                     title="Hapus gambar"
                                 >
                                     <Trash2 className="w-4 h-4" />
@@ -230,20 +233,20 @@ export default function HeroImageManager({ landingId, onUpdate }: Props) {
             ) : (
                 <div className="glass-card p-8 text-center">
                     <ImageIcon className="w-12 h-12 text-gray-400 mx-auto mb-3" />
-                    <p className="text-gray-600">Belum ada gambar hero</p>
-                    <p className="text-sm text-gray-500 mt-1">Upload gambar untuk memulai</p>
+                    <p className="text-stone-400">Belum ada gambar hero</p>
+                    <p className="text-sm text-stone-500 mt-1">Upload gambar untuk memulai</p>
                 </div>
             )}
 
             {/* Delete Confirmation Modal */}
             {deleteModalId && (
-                <div className="modal-overlay">
-                    <div className="modal-container max-w-md">
+                <div className="modal-overlay" onClick={() => setDeleteModalId(null)}>
+                    <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container max-w-md">
                         <div className="modal-header">
-                            <h3 className="text-lg font-semibold text-gray-800">Hapus Gambar</h3>
+                            <h3 className="text-lg font-semibold text-stone-100">Hapus Gambar</h3>
                             <button
                                 onClick={() => setDeleteModalId(null)}
-                                className="text-gray-500 hover:text-gray-700"
+                                className="text-stone-400 hover:text-stone-200" aria-label="Tutup"
                             >
                                 <X className="w-5 h-5" />
                             </button>

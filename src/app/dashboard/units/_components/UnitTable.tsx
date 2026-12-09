@@ -194,6 +194,7 @@ export function UnitTable({
                           <button
                             onClick={() => onEdit(unit)}
                             className="p-2 rounded-lg hover:bg-white/10 transition-colors group"
+                            aria-label="Edit"
                             title="Edit"
                           >
                             <Edit className="w-4 h-4 text-stone-400 group-hover:scale-110 transition-transform" />
@@ -201,6 +202,7 @@ export function UnitTable({
                           <button
                             onClick={() => onDelete(unit)}
                             className="p-2 rounded-lg hover:bg-red-500/10 transition-colors group"
+                            aria-label="Hapus"
                             title="Hapus"
                           >
                             <Trash2 className="w-4 h-4 text-red-300 group-hover:scale-110 transition-transform" />

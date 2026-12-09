@@ -106,7 +106,7 @@ function FieldWrapper({
   return (
     <div className="relative flex items-center w-full">
       {isActive && (
-        <div className="absolute top-11 left-0 bg-[#211E1B] text-stone-100 text-xs px-3 py-1.5 border border-white/10 rounded-lg shadow-lg animate-bounce whitespace-nowrap z-[100] flex items-center gap-1.5 font-medium">
+        <div className="absolute top-11 left-0 bg-[#211E1B] text-stone-100 text-xs px-3 py-1.5 border border-white/10 rounded-lg shadow-lg animate-bounce max-w-[220px] leading-snug z-[100] flex items-center gap-1.5 font-medium">
           <div className="absolute -top-1 left-4 w-2.5 h-2.5 bg-[#211E1B] rotate-45"></div>
           {voiceSession?.status === "listening" ? <Mic className="w-3.5 h-3.5 animate-pulse" /> : <Loader2 className="w-3.5 h-3.5 animate-spin" />}
           {voiceSession?.status === "listening" ? `Sebutkan ${label}...` : `Memproses...`}
@@ -139,6 +139,11 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
   const router = useRouter();
   const [rows, setRows] = useState<BulkProductRow[]>([createEmptyRow()]);
   const [isSaving, setIsSaving] = useState(false);
+  // B-015/C-014: ganti alert()/prompt() native dengan banner inline +
+  // form tambah-cepat inline (dialog sistem memblokir halaman & jelek di HP).
+  const [pageError, setPageError] = useState("");
+  const [quickAdd, setQuickAdd] = useState<{ kind: "category" | "unit"; name: string } | null>(null);
+  const [quickAddSaving, setQuickAddSaving] = useState(false);
   const [saveResults, setSaveResults] = useState<any[] | null>(null);
   
   const [localCategories, setLocalCategories] = useState(categories);
@@ -147,43 +152,43 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
   const recognitionRef = useRef<any>(null);
   const imageInputRefs = useRef<{ [key: string]: HTMLInputElement | null }>({});
 
-  const handleQuickAddCategory = async () => {
-    const name = window.prompt("Masukkan nama kategori baru:");
-    if (!name?.trim()) return;
-    try {
-      const res = await fetch("/api/categories", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
-      const data = await res.json();
-      if (data.success && data.data) {
-         setLocalCategories(prev => [...prev, data.data].sort((a,b) => a.name.localeCompare(b.name)));
-      } else {
-         alert(data.error || "Gagal menambah kategori");
-      }
-    } catch {
-       alert("Terjadi kesalahan koneksi");
-    }
+  const handleQuickAddCategory = () => {
+    setPageError("");
+    setQuickAdd({ kind: "category", name: "" });
   };
 
-  const handleQuickAddUnit = async () => {
-    const name = window.prompt("Masukkan nama satuan baru (misal: box, lusin):");
-    if (!name?.trim()) return;
+  const handleQuickAddUnit = () => {
+    setPageError("");
+    setQuickAdd({ kind: "unit", name: "" });
+  };
+
+  const submitQuickAdd = async () => {
+    const name = quickAdd?.name.trim() || "";
+    if (!name || !quickAdd) return;
+    setQuickAddSaving(true);
+    setPageError("");
     try {
-      const res = await fetch("/api/units", {
+      const endpoint = quickAdd.kind === "category" ? "/api/categories" : "/api/units";
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
       });
       const data = await res.json();
       if (data.success && data.data) {
-         setLocalUnits(prev => [...prev, data.data].sort((a,b) => a.name.localeCompare(b.name)));
+        if (quickAdd.kind === "category") {
+          setLocalCategories(prev => [...prev, data.data].sort((a,b) => a.name.localeCompare(b.name)));
+        } else {
+          setLocalUnits(prev => [...prev, data.data].sort((a,b) => a.name.localeCompare(b.name)));
+        }
+        setQuickAdd(null);
       } else {
-         alert(data.error || "Gagal menambah satuan");
+        setPageError(data.error || `Gagal menambah ${quickAdd.kind === "category" ? "kategori" : "satuan"}`);
       }
     } catch {
-       alert("Terjadi kesalahan koneksi");
+      setPageError("Terjadi kesalahan koneksi");
+    } finally {
+      setQuickAddSaving(false);
     }
   };
 
@@ -247,7 +252,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
   const startVoice = useCallback((rowId: string, field: string, isSequential: boolean = false) => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert("Browser Anda tidak mendukung Voice Input. Gunakan Chrome atau Edge.");
+      setPageError("Browser Anda tidak mendukung Voice Input. Gunakan Chrome atau Edge.");
       return;
     }
 
@@ -416,14 +421,14 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
       const data = await res.json();
       if (data.url) updateRow(rowId, "imageUrl", data.url);
     } catch {
-      alert("Gagal upload gambar");
+      setPageError("Gagal upload gambar");
     }
   };
 
   const handleSaveAll = async () => {
     const validRows = rows.filter((r) => r.name && r.categoryId && r.unitId);
     if (validRows.length === 0) {
-      alert("Minimal 1 produk harus diisi lengkap (nama, kategori, satuan)");
+      setPageError("Minimal 1 produk harus diisi lengkap (nama, kategori, satuan)");
       return;
     }
 
@@ -471,7 +476,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
         );
       }
     } catch (err) {
-      alert("Terjadi kesalahan. Coba lagi.");
+      setPageError("Terjadi kesalahan. Coba lagi.");
     } finally {
       setIsSaving(false);
     }
@@ -494,10 +499,47 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
             Import Massal
           </h1>
           <p className="text-xs sm:text-sm text-stone-400 mt-1">
-            Gunakan <strong>Voice Input</strong> dengan klik ikon Mic di dalam kolom, atau klik Mic biru di kanan untuk otomatis.
+            Gunakan <strong>Voice Input</strong> dengan klik ikon Mic di dalam kolom, atau klik Mic merah di kanan untuk otomatis.
           </p>
         </div>
       </div>
+
+      {/* Banner error (pengganti alert() native) */}
+      {pageError && (
+        <div className="rounded-xl p-4 border border-red-500/40 bg-red-500/10 flex items-center gap-3" role="alert">
+          <AlertCircle className="w-5 h-5 text-red-300 flex-shrink-0" />
+          <p className="flex-1 text-sm text-red-200">{pageError}</p>
+          <button onClick={() => setPageError("")} aria-label="Tutup pesan error" className="min-w-[44px] min-h-[44px] p-2.5 text-stone-300 hover:text-white flex items-center justify-center">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      )}
+
+      {/* Form tambah-cepat kategori/satuan (pengganti window.prompt) */}
+      {quickAdd && (
+        <div className="glass-card p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <label className="text-sm font-medium text-stone-200 whitespace-nowrap">
+            {quickAdd.kind === "category" ? "Nama kategori baru:" : "Nama satuan baru:"}
+          </label>
+          <input
+            type="text"
+            value={quickAdd.name}
+            autoFocus
+            onChange={(e) => setQuickAdd({ ...quickAdd, name: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Enter") submitQuickAdd(); if (e.key === "Escape") setQuickAdd(null); }}
+            placeholder={quickAdd.kind === "category" ? "Contoh: Semen" : "Contoh: box, lusin"}
+            className="input-field flex-1"
+          />
+          <div className="flex gap-2">
+            <button onClick={submitQuickAdd} disabled={quickAddSaving || !quickAdd.name.trim()} className="btn-primary min-h-[44px]">
+              {quickAddSaving ? "Menyimpan..." : "Simpan"}
+            </button>
+            <button onClick={() => setQuickAdd(null)} className="btn-secondary min-h-[44px]">
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Save Results Banner */}
       {saveResults && (
@@ -547,7 +589,8 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                 <th className="px-3 py-3 min-w-[150px]">
                   <div className="flex items-center justify-between">
                      <span>Kategori *</span>
-                     <button onClick={handleQuickAddCategory} className="p-1 hover:bg-white/10 rounded text-red-300 transition-colors" title="Tambah Kategori Baru">
+                     <button onClick={handleQuickAddCategory} className="p-1 hover:bg-white/10 rounded text-red-300 transition-colors"
+                      aria-label="Tambah Kategori Baru" title="Tambah Kategori Baru">
                         <Plus className="w-3.5 h-3.5" />
                      </button>
                   </div>
@@ -555,7 +598,8 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                 <th className="px-3 py-3 min-w-[130px]">
                   <div className="flex items-center justify-between">
                      <span>Satuan *</span>
-                     <button onClick={handleQuickAddUnit} className="p-1 hover:bg-white/10 rounded text-red-300 transition-colors" title="Tambah Satuan Baru">
+                     <button onClick={handleQuickAddUnit} className="p-1 hover:bg-white/10 rounded text-red-300 transition-colors"
+                      aria-label="Tambah Satuan Baru" title="Tambah Satuan Baru">
                         <Plus className="w-3.5 h-3.5" />
                      </button>
                   </div>
@@ -644,7 +688,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                   <td className="px-2 py-1.5 relative">
                     <FieldWrapper rowId={row.id} field="buyPrice" label={labelFor("buyPrice")} voiceSession={voiceSession} onStartVoice={startVoice} onStopVoice={stopVoiceInput}>
                       <input
-                        type="number"
+                        type="number" inputMode="numeric"
                         min={0}
                         value={row.buyPrice || ""}
                         onChange={(e) => updateRow(row.id, "buyPrice", parseFloat(e.target.value) || 0)}
@@ -658,7 +702,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                   <td className="px-2 py-1.5 relative">
                     <FieldWrapper rowId={row.id} field="sellPrice" label={labelFor("sellPrice")} voiceSession={voiceSession} onStartVoice={startVoice} onStopVoice={stopVoiceInput}>
                       <input
-                        type="number"
+                        type="number" inputMode="numeric"
                         min={0}
                         value={row.sellPrice || ""}
                         onChange={(e) => updateRow(row.id, "sellPrice", parseFloat(e.target.value) || 0)}
@@ -688,7 +732,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                   <td className="px-2 py-1.5 relative">
                     <FieldWrapper rowId={row.id} field="minStock" label={labelFor("minStock")} voiceSession={voiceSession} onStartVoice={startVoice} onStopVoice={stopVoiceInput}>
                       <input
-                        type="number"
+                        type="number" inputMode="numeric"
                         min={0}
                         value={row.minStock}
                         onChange={(e) => updateRow(row.id, "minStock", parseInt(e.target.value) || 0)}
@@ -709,7 +753,8 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                           />
                           <button
                             onClick={() => updateRow(row.id, "imageUrl", "")}
-                            className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full flex items-center justify-center"
+                            aria-label="Hapus gambar"
+                            className="absolute -top-1 -right-1 w-7 h-7 bg-red-500 text-white rounded-full flex items-center justify-center"
                           >
                             <X className="w-2.5 h-2.5" />
                           </button>
@@ -729,6 +774,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                           <button
                             onClick={() => imageInputRefs.current[row.id]?.click()}
                             className="w-9 h-9 rounded-lg border-2 border-dashed border-white/15 flex items-center justify-center text-stone-400 hover:border-red-500/50 hover:text-red-300 transition-colors"
+                            aria-label="Upload gambar (opsional)"
                             title="Upload gambar (opsional)"
                           >
                             <ImageIcon className="w-4 h-4" />
@@ -765,6 +811,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                       <button
                         onClick={() => duplicateRow(row.id)}
                         className="p-1.5 text-stone-400 hover:text-stone-200 hover:bg-white/10 rounded-lg transition-colors"
+                        aria-label="Duplikasi baris"
                         title="Duplikasi baris"
                       >
                         <Plus className="w-4 h-4" />
@@ -773,6 +820,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
                         onClick={() => removeRow(row.id)}
                         disabled={rows.length === 1}
                         className="p-1.5 text-stone-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                        aria-label="Hapus baris"
                         title="Hapus baris"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -785,12 +833,13 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
           </table>
         </div>
 
-        {/* Footer */}
-        <div className="p-4 border-t border-white/10 bg-white/5 flex items-center justify-between">
+        {/* Footer — B-016: sticky supaya Simpan Semua selalu terjangkau
+            tanpa menggulir sampai bawah tabel yang panjang. */}
+        <div className="sticky bottom-0 z-10 p-4 border-t border-white/10 bg-[#1C1917] flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-4 text-xs text-stone-400">
             <span className="flex items-center gap-1">
               <Mic className="w-3.5 h-3.5 text-stone-400" />
-              Tip: Hover (arahkan mouse) ke dalam kotak input untuk melihat Mic manual, atau gunakan tombol biru di kanan untuk otomatis.
+              Tip: Arahkan mouse ke dalam kotak input untuk melihat Mic manual, atau gunakan tombol merah di kanan untuk otomatis.
             </span>
           </div>
           <div className="flex items-center gap-2">

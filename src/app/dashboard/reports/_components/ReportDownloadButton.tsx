@@ -57,11 +57,13 @@ export default function ReportDownloadButton({
   disabled = false 
 }: ReportDownloadButtonProps) {
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const handleDownload = async () => {
     if (!targetRef.current) return;
 
     setIsDownloading(true);
+    setDownloadError(null);
     try {
       const canvas = await html2canvas(targetRef.current, {
         scale: 2,
@@ -109,20 +111,26 @@ export default function ReportDownloadButton({
       pdf.save(`${filename}.pdf`);
     } catch (error) {
       console.error("Error generating PDF:", error);
-      alert("Gagal download PDF. Silakan coba lagi.");
+      // C-014: sebelumnya alert() native — kini pesan inline di bawah tombol.
+      setDownloadError("Gagal download PDF. Silakan coba lagi.");
     } finally {
       setIsDownloading(false);
     }
   };
 
   return (
-    <button
-      onClick={handleDownload}
-      disabled={isDownloading || disabled}
-      className="inline-flex items-center gap-2 rounded-lg bg-[#7F1D1D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#991B1B] disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      <Download className="w-4 h-4" />
-      {isDownloading ? "Mengunduh..." : "Download PDF"}
-    </button>
+    <div className="flex flex-col items-start gap-1">
+      <button
+        onClick={handleDownload}
+        disabled={isDownloading || disabled}
+        className="inline-flex items-center gap-2 rounded-lg bg-[#7F1D1D] px-4 py-3 min-h-[44px] text-sm font-semibold text-white hover:bg-[#991B1B] disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <Download className="w-4 h-4" />
+        {isDownloading ? "Mengunduh..." : "Download PDF"}
+      </button>
+      {downloadError && (
+        <p className="text-sm text-[#F87171]" role="alert">{downloadError}</p>
+      )}
+    </div>
   );
 }

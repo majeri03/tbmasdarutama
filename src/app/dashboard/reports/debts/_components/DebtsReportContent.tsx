@@ -48,7 +48,7 @@ export default function DebtsReportContent({ data }: DebtsReportContentProps) {
   const { customerDebts, supplierDebts, customerDebtSummary, supplierDebtSummary, store } = data;
 
   return (
-    <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-stone-100 print:text-[#111111]">
+    <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-[#111111]">
       <ReportHeader
         title="Laporan Piutang & Hutang"
         storeName={store?.name}

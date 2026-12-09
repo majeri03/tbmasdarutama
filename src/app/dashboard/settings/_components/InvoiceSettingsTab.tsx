@@ -166,7 +166,7 @@ export default function InvoiceSettingsTab() {
                             </div>
                         ) : (
                             <div className="flex items-center gap-2">
-                                <input type="number" min="30" max="300"
+                                <input type="number" inputMode="numeric" min="30" max="300"
                                     value={thermalCustomW}
                                     onChange={(e) => updateThermalCustom(e.target.value)}
                                     className="glass-input text-center w-28"
@@ -210,7 +210,7 @@ export default function InvoiceSettingsTab() {
                         ) : (
                             <div className="flex items-center gap-2 flex-wrap">
                                 <div className="flex items-center gap-1.5">
-                                    <input type="number" min="50" max="500"
+                                    <input type="number" inputMode="numeric" min="50" max="500"
                                         value={docCustomW}
                                         onChange={(e) => { setDocCustomW(e.target.value); updateDocCustom(e.target.value, docCustomH); }}
                                         className="glass-input text-center w-24"
@@ -220,7 +220,7 @@ export default function InvoiceSettingsTab() {
                                 </div>
                                 <span className="text-stone-500 font-bold text-xl">×</span>
                                 <div className="flex items-center gap-1.5">
-                                    <input type="number" min="50" max="700"
+                                    <input type="number" inputMode="numeric" min="50" max="700"
                                         value={docCustomH}
                                         onChange={(e) => { setDocCustomH(e.target.value); updateDocCustom(docCustomW, e.target.value); }}
                                         className="glass-input text-center w-24"

@@ -18,6 +18,7 @@ import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { useSession } from "next-auth/react";
 import { hasMinimumRole } from "@/lib/utils/role";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface VehicleLocation {
   latitude: number;
@@ -152,9 +153,11 @@ export function FleetMap() {
     hasMinimumRole(session, "KASIR") && !hasMinimumRole(session, "ADMIN");
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const modalRef = useModalChrome(() => setShowForm(false), showForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<VehicleForm>(EMPTY_FORM);
   const [formError, setFormError] = useState("");
+  const [confirmDeactivate, setConfirmDeactivate] = useState<Vehicle | null>(null);
   const [saving, setSaving] = useState(false);
 
   const loadVehicles = useCallback(async () => {
@@ -357,13 +360,8 @@ export function FleetMap() {
   };
 
   const deactivateVehicle = async (v: Vehicle) => {
-    if (
-      !window.confirm(
-        `Nonaktifkan kendaraan ${v.plateNumber}? Kendaraan tidak tampil di peta, tapi bisa diaktifkan lagi dengan mendaftarkan plat yang sama.`
-      )
-    ) {
-      return;
-    }
+    // C-014: sebelumnya window.confirm() native — kini dialog
+    // konfirmasi inline (state confirmDeactivate di bawah).
     try {
       const res = await fetch(`/api/fleet/vehicles/${v.id}`, {
         method: "DELETE",
@@ -414,7 +412,7 @@ export function FleetMap() {
         <div className="lg:col-span-2 glass-card overflow-hidden rounded-3xl">
           <div
             ref={containerRef}
-            className="relative w-full h-[520px] bg-[#aad3df] overflow-hidden touch-none select-none cursor-grab active:cursor-grabbing"
+            className="relative w-full h-[380px] sm:h-[520px] bg-[#aad3df] overflow-hidden touch-none select-none cursor-grab active:cursor-grabbing"
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -475,21 +473,21 @@ export function FleetMap() {
             <div className="absolute top-3 right-3 z-20 flex flex-col gap-1">
               <button
                 onClick={() => setZoom((z) => Math.min(18, z + 1))}
-                className="w-9 h-9 bg-[#211E1B] border border-white/10 rounded-lg shadow-lg text-stone-100 flex items-center justify-center hover:bg-white/10"
+                className="min-w-[44px] min-h-[44px] bg-[#211E1B] border border-white/10 rounded-lg shadow-lg text-stone-100 flex items-center justify-center hover:bg-white/10"
                 aria-label="Perbesar"
               >
                 <Plus className="w-5 h-5" />
               </button>
               <button
                 onClick={() => setZoom((z) => Math.max(5, z - 1))}
-                className="w-9 h-9 bg-[#211E1B] border border-white/10 rounded-lg shadow-lg text-stone-100 flex items-center justify-center hover:bg-white/10"
+                className="min-w-[44px] min-h-[44px] bg-[#211E1B] border border-white/10 rounded-lg shadow-lg text-stone-100 flex items-center justify-center hover:bg-white/10"
                 aria-label="Perkecil"
               >
                 <Minus className="w-5 h-5" />
               </button>
               <button
                 onClick={recenter}
-                className="w-9 h-9 bg-[#211E1B] border border-white/10 rounded-lg shadow-lg text-stone-100 flex items-center justify-center hover:bg-white/10"
+                className="min-w-[44px] min-h-[44px] bg-[#211E1B] border border-white/10 rounded-lg shadow-lg text-stone-100 flex items-center justify-center hover:bg-white/10"
                 aria-label="Pusatkan ke armada"
               >
                 <Navigation className="w-5 h-5" />
@@ -606,9 +604,10 @@ export function FleetMap() {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            deactivateVehicle(v);
+                            setConfirmDeactivate(v);
                           }}
-                          className="flex items-center gap-1 text-xs font-semibold text-[#E5484D] hover:text-[#F87171]"
+                          aria-label={`Nonaktifkan kendaraan ${v.plateNumber}`}
+                          className="flex items-center gap-1 min-h-[44px] px-2 text-xs font-semibold text-[#E5484D] hover:text-[#F87171]"
                         >
                           <Power className="w-3.5 h-3.5" />
                           Nonaktifkan
@@ -635,8 +634,8 @@ export function FleetMap() {
           + panel .modal-container hampir solid (0.98), selaras
           perbaikan kaca modal paket ke-3 item 9. */}
       {showForm && (
-        <div className="modal-overlay">
-          <div className="modal-container w-full max-w-lg p-5">
+        <div className="modal-overlay" onClick={() => setShowForm(false)}>
+          <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-lg p-5">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-lg text-stone-100">
                 {editingId ? "Edit Kendaraan" : "Tambah Kendaraan"}
@@ -722,7 +721,7 @@ export function FleetMap() {
                   </label>
                   <input
                     className="input-field w-full"
-                    type="number"
+                    type="number" inputMode="numeric"
                     value={form.year}
                     onChange={(e) => setForm({ ...form, year: e.target.value })}
                     placeholder="2022"
@@ -825,6 +824,38 @@ export function FleetMap() {
                   {saving ? "Menyimpan..." : editingId ? "Simpan Perubahan" : "Daftarkan Kendaraan"}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmDeactivate && (
+        <div className="modal-overlay" onClick={() => setConfirmDeactivate(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi nonaktifkan kendaraan"
+            onClick={(e) => e.stopPropagation()}
+            className="modal-container w-full max-w-sm p-6"
+          >
+            <h3 className="text-lg font-semibold text-stone-100">Nonaktifkan kendaraan?</h3>
+            <p className="mt-2 text-sm text-stone-400">
+              Nonaktifkan kendaraan {confirmDeactivate.plateNumber}? Kendaraan tidak tampil di
+              peta, tapi bisa diaktifkan lagi dengan mendaftarkan plat yang sama.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button onClick={() => setConfirmDeactivate(null)} className="btn-secondary min-h-[44px]">
+                Batal
+              </button>
+              <button
+                onClick={() => {
+                  const v = confirmDeactivate;
+                  setConfirmDeactivate(null);
+                  deactivateVehicle(v);
+                }}
+                className="btn-danger min-h-[44px]"
+              >
+                Nonaktifkan
+              </button>
             </div>
           </div>
         </div>

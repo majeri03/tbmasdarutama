@@ -97,7 +97,7 @@ function VerifyEmailForm() {
 
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-[#141210]">
+      <div className="min-h-app-screen flex items-center justify-center p-6 bg-[#141210]">
         <div className="glass-card p-8 max-w-md w-full text-center">
           <div className="w-16 h-16 rounded-full bg-green-500/15 flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="w-8 h-8 text-green-400" />
@@ -117,7 +117,7 @@ function VerifyEmailForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-[#141210]">
+    <div className="min-h-app-screen flex items-center justify-center p-6 bg-[#141210]">
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={hideToast} />
       )}

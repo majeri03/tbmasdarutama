@@ -34,13 +34,14 @@ export function Toast({ message, type = "success", duration = 3000, onClose }: T
 
   return (
     <div
-      className={`fixed top-6 right-6 z-[9999] glass-card p-4 min-w-[300px] max-w-md animate-slide-up ${styles[type]}`}
+      className={`fixed top-4 left-4 right-4 sm:left-auto sm:top-6 sm:right-6 z-[9999] glass-card p-4 sm:min-w-[300px] max-w-md animate-slide-up ${styles[type]}`}
     >
       <div className="flex items-start gap-3">
         <div className="flex-shrink-0">{icons[type]}</div>
         <p className="flex-1 text-sm text-stone-100 font-medium">{message}</p>
         <button
           onClick={onClose}
+          aria-label="Tutup notifikasi"
           className="flex-shrink-0 text-stone-400 hover:text-stone-200 transition-colors"
         >
           <X className="w-4 h-4" />

@@ -9,6 +9,7 @@ import { createProduct, updateProduct } from "@/lib/actions/product.actions";
 import { ProductUnitManager } from "./ProductUnitManager";
 import { ProductImageUploader } from "./ProductImageUploader";
 import z from "zod";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface Category {
   id: string;
@@ -116,6 +117,7 @@ export function ProductFormModal({
   onSuccess,
   onError,
 }: ProductFormModalProps) {
+  const modalRef = useModalChrome(onClose);
   const [loading, setLoading] = useState(false);
   const [currentStep, setCurrentStep] = useState<FormStep>("basic");
   const [formUnits, setFormUnits] = useState<ProductUnit[]>([]);
@@ -127,6 +129,7 @@ export function ProductFormModal({
     handleSubmit,
     watch,
     setValue,
+    trigger,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(basicInfoSchema), // ✅ Validasi step 1
@@ -251,13 +254,18 @@ export function ProductFormModal({
     }
   };
 
-  const handleNext = (e?: React.MouseEvent<HTMLButtonElement>) => {
+  // B-005: validasi langkah berjalan sebelum "Lanjut" — sebelumnya
+  // langkah 1 lolos tanpa validasi, lalu submit di langkah 3 gagal
+  // diam-diam karena pesan error hanya dirender di langkah 1.
+  const handleNext = async (e?: React.MouseEvent<HTMLButtonElement>) => {
     e?.preventDefault(); // ✅ TAMBAHKAN ini
     e?.stopPropagation(); // ✅ TAMBAHKAN ini
 
     setValidationError(""); // Clear previous error
 
     if (currentStep === "basic") {
+      const valid = await trigger(["name", "categoryId", "minStock"]);
+      if (!valid) return;
       setCurrentStep("units");
     } else if (currentStep === "units") {
       // ✅ Validate units manually
@@ -306,8 +314,8 @@ export function ProductFormModal({
   ];
 
   return (
-    <div className="modal-overlay overflow-y-auto">
-      <div className="modal-container w-full max-w-4xl animate-slide-up max-h-[90vh] flex flex-col">
+    <div className="modal-overlay overflow-y-auto" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-4xl animate-slide-up max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-white/10">
           <div>
@@ -323,7 +331,8 @@ export function ProductFormModal({
           <button
             onClick={onClose}
             disabled={loading}
-            className="flex shrink-0 items-center justify-center w-8 h-8 rounded-full bg-white/10 text-stone-400 hover:bg-white/15 hover:text-stone-300 transition-colors disabled:opacity-50"
+            aria-label="Tutup"
+            className="flex shrink-0 items-center justify-center min-w-[44px] min-h-[44px] rounded-full bg-white/10 text-stone-400 hover:bg-white/15 hover:text-stone-300 transition-colors disabled:opacity-50"
           >
             <X className="w-6 h-6" />
           </button>
@@ -365,8 +374,8 @@ export function ProductFormModal({
         </div>
 
         {/* Form Content */}
-        <form onSubmit={handleSubmit(onSubmit)} className="flex-1 min-h-0 overflow-y-auto">
-          <div className="p-6 space-y-6">
+        <form onSubmit={handleSubmit(onSubmit)} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="p-6 space-y-6 flex-1 min-h-0 overflow-y-auto">
             {/* Step 1: Basic Info */}
             {currentStep === "basic" && (
               <div className="space-y-4 animate-slide-up">
@@ -410,7 +419,7 @@ export function ProductFormModal({
                     </label>
                     <input
                       {...register("minStock", { valueAsNumber: true })}
-                      type="number"
+                      type="number" inputMode="numeric"
                       min="0"
                       className="glass-input"
                       placeholder="0"
@@ -536,8 +545,9 @@ export function ProductFormModal({
             )}
           </div>
 
-          {/* Footer Actions */}
-          <div className="flex items-center justify-between gap-3 p-6 border-t border-white/10 bg-white/5">
+          {/* Footer Actions — B-017: di luar area scroll supaya tombol
+              Lanjut/Simpan selalu terlihat (sebelumnya ikut tergulir). */}
+          <div className="flex-shrink-0 flex items-center justify-between gap-3 p-6 border-t border-white/10 bg-[#1C1917]">
             <div className="flex gap-2">
               {currentStep !== "basic" && (
                 <button

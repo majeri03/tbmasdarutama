@@ -1,5 +1,6 @@
 "use client";
 
+import { useToast, Toast } from "@/components/ui/toast";
 import { useState, useCallback, useEffect } from "react";
 import { Search } from "lucide-react";
 import { SupplierDebtStats } from "./SupplierDebtStats";
@@ -24,6 +25,8 @@ export function SupplierDebtClient() {
     totalActive: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const { toast, showToast, hideToast } = useToast();
 
   // Filters
   const [search, setSearch] = useState("");
@@ -40,6 +43,7 @@ export function SupplierDebtClient() {
   // Load data
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       // Update overdue status first
       await updateOverdueSupplierDebts();
@@ -52,6 +56,10 @@ export function SupplierDebtClient() {
         getSupplierDebtStatistics(),
       ]);
 
+      if (!debtsResult.success) {
+        setLoadError(debtsResult.error || "Gagal memuat data. Periksa koneksi lalu coba lagi.");
+      }
+
       if (debtsResult.success && debtsResult.data) {
         setDebts(debtsResult.data);
       }
@@ -61,6 +69,9 @@ export function SupplierDebtClient() {
       }
     } catch (error) {
       console.error("Error loading data:", error);
+      // B-010: sebelumnya gagal muat hanya masuk console — tabel kosong
+      // tampil seolah tidak ada utang, padahal datanya gagal dimuat.
+      setLoadError("Gagal memuat data. Periksa koneksi lalu coba lagi.");
     } finally {
       setIsLoading(false);
     }
@@ -147,6 +158,13 @@ export function SupplierDebtClient() {
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#E5484D] mx-auto"></div>
           <p className="mt-4 text-stone-400">Memuat data...</p>
         </div>
+      ) : loadError ? (
+        <div className="glass-card p-8 text-center">
+          <p className="text-stone-200 font-medium">{loadError}</p>
+          <button onClick={loadData} className="btn-primary mt-4">
+            Coba lagi
+          </button>
+        </div>
       ) : (
         <SupplierDebtTable
           debts={debts}
@@ -162,6 +180,7 @@ export function SupplierDebtClient() {
         onClose={handleClosePayment}
         onSuccess={handleSuccess}
         debt={selectedDebt}
+        notify={showToast}
       />
 
       <DebtDetailModal
@@ -175,7 +194,12 @@ export function SupplierDebtClient() {
         onClose={handleCloseDelete}
         onSuccess={handleSuccess}
         debt={selectedDebt}
+        notify={showToast}
       />
+      {/* Toast — B-003/A-005: toast modal (notify) dirender di sini */}
+      {toast && (
+        <Toast message={toast.message} type={toast.type} onClose={hideToast} />
+      )}
     </div>
   );
 }

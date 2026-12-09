@@ -56,7 +56,8 @@ export function CartItem({ item, onUpdateQuantity, onUpdateDiscount, onRemove, o
         </div>
         <button
           onClick={() => onRemove(item.productId, item.unitId)}
-          className="text-[#E5484D] hover:opacity-80 transition-colors"
+          aria-label={`Hapus ${item.productName} dari keranjang`}
+          className="min-w-[44px] min-h-[44px] p-2.5 text-[#E5484D] hover:opacity-80 transition-colors flex items-center justify-center"
         >
           <Trash2 className="w-4 h-4" />
         </button>
@@ -74,25 +75,28 @@ export function CartItem({ item, onUpdateQuantity, onUpdateDiscount, onRemove, o
           <button
             onClick={() => onUpdateQuantity(item.productId, item.unitId, item.quantity - 1)}
             disabled={item.quantity <= 1}
-            className="w-7 h-7 rounded bg-white/10 hover:bg-white/15 text-stone-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+            aria-label="Kurangi jumlah"
+            className="min-w-[44px] min-h-[44px] rounded bg-white/10 hover:bg-white/15 text-stone-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
           >
-            <Minus className="w-3 h-3" />
+            <Minus className="w-4 h-4" />
           </button>
           <input
-            type="number"
+            type="number" inputMode="numeric"
             value={item.quantity}
             onChange={(e) => {
               const qty = parseInt(e.target.value) || 1;
               onUpdateQuantity(item.productId, item.unitId, qty);
             }}
-            className="w-14 h-7 text-center border border-white/15 bg-white/[0.06] text-stone-100 rounded focus:outline-none focus:ring-1 focus:ring-[#7F1D1D]"
+            className="w-16 h-11 text-center border border-white/15 bg-white/[0.06] text-stone-100 rounded focus:outline-none focus:ring-1 focus:ring-[#7F1D1D]"
             min="1"
+            aria-label="Jumlah"
           />
           <button
             onClick={() => onUpdateQuantity(item.productId, item.unitId, item.quantity + 1)}
-            className="w-7 h-7 rounded bg-white/10 hover:bg-white/15 text-stone-200 flex items-center justify-center"
+            aria-label="Tambah jumlah"
+            className="min-w-[44px] min-h-[44px] rounded bg-white/10 hover:bg-white/15 text-stone-200 flex items-center justify-center"
           >
-            <Plus className="w-3 h-3" />
+            <Plus className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -103,15 +107,16 @@ export function CartItem({ item, onUpdateQuantity, onUpdateDiscount, onRemove, o
         <div className="flex items-center gap-1 flex-1">
           <span className="text-xs text-stone-400">Rp</span>
           <input
-            type="number"
+            type="number" inputMode="numeric"
             value={item.discount}
             onChange={(e) => {
               const discount = parseFloat(e.target.value) || 0;
               onUpdateDiscount(item.productId, item.unitId, discount);
             }}
-            className="flex-1 h-7 px-2 text-sm border border-white/15 bg-white/[0.06] text-stone-100 rounded focus:outline-none focus:ring-1 focus:ring-[#7F1D1D]"
+            className="flex-1 h-11 px-2 text-base border border-white/15 bg-white/[0.06] text-stone-100 rounded focus:outline-none focus:ring-1 focus:ring-[#7F1D1D]"
             min="0"
             placeholder="0"
+            aria-label="Diskon (Rp)"
           />
         </div>
       </div>

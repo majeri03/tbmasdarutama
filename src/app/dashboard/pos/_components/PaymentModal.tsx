@@ -6,6 +6,7 @@ import { PaymentMethod } from "@prisma/client";
 import { createPosTransaction } from "@/lib/actions/pos.actions";
 import { formatCurrency, calculateCart, calculateChange } from "@/lib/utils/pos-helpers";
 import { X, Loader2, CreditCard, Banknote, Wallet, QrCode, Landmark, ImagePlus, Trash2 } from "lucide-react";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface PaymentModalProps {
     isOpen: boolean;
@@ -23,6 +24,7 @@ interface PaymentModalProps {
 }
 
 export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuccess, showToast, salesmanId }: PaymentModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
     const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
     const [paidAmount, setPaidAmount] = useState<number>(0);
     const [isLoading, setIsLoading] = useState(false);
@@ -162,9 +164,9 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
     return (
         <>
             {/* Backdrop */}
-            <div className="modal-overlay">
+            <div className="modal-overlay" onClick={onClose}>
                 {/* Modal */}
-                <div className="modal-container w-full max-w-lg">
+                <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-lg">
                     {/* Header */}
                     <div className="flex items-center justify-between p-4 border-b border-white/10">
                         <h2 className="text-lg font-semibold text-stone-100">Pembayaran</h2>
@@ -290,7 +292,7 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
                                     <div className="relative">
                                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400">Rp</span>
                                         <input
-                                            type="number"
+                                            type="number" inputMode="numeric"
                                             value={paidAmount}
                                             onChange={(e) => setPaidAmount(parseFloat(e.target.value) || 0)}
                                             disabled={isLoading || isTransferOrQris}

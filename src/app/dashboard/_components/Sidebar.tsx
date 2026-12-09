@@ -116,7 +116,6 @@ export default function Sidebar({
 
   // Debugging log client-side to trace sidebar visibility issues
   useEffect(() => {
-    console.log("[Sidebar] Client Session Status:", status, "Session Data:", session);
   }, [session, status]);
 
   useEffect(() => {
@@ -328,7 +327,7 @@ export default function Sidebar({
       </aside>
       {/* Mobile Drawer */}
       <Transition show={open ?? drawerOpen} as={Fragment}>
-        <Dialog as="div" className="relative z-50 md:hidden" onClose={() => { setDrawerOpen(false); onClose?.(); }}>
+        <Dialog as="div" className="relative z-40 md:hidden" onClose={() => { setDrawerOpen(false); onClose?.(); }}>
           <Transition.Child
             as={Fragment}
             enter="transition-opacity ease-linear duration-200"

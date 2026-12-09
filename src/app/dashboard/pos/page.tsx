@@ -27,6 +27,7 @@ import {
 import { Toast, useToast } from "@/components/ui/toast";
 import { X, Pause } from "lucide-react";
 import PageGuard from "@/components/PageGuard";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 export default function POSPage() {
     // States
     const [products, setProducts] = useState<POSProduct[]>([]);
@@ -44,6 +45,7 @@ export default function POSPage() {
 
     const searchRef = useRef<ProductSearchHandle>(null);
     const [showMobileCart, setShowMobileCart] = useState(false);
+    const modalRef = useModalChrome(() => setShowMobileCart(false), showMobileCart);
     const { showToast, toast, hideToast } = useToast();
     // Salesman: daftar dari GET /api/salesmen (disediakan PKG-A). Kosong =
     // hanya ada pilihan "Tanpa Sales", transaksi tetap jalan.
@@ -507,6 +509,7 @@ export default function POSPage() {
                             <button
                                 onClick={handleParkCart}
                                 className="px-5 py-4 bg-[#211E1B] text-stone-100 border border-white/15 rounded-full shadow-lg hover:bg-white/10 transition-all flex items-center gap-2 text-base font-semibold"
+                                aria-label="Tahan keranjang ini dan layani pelanggan berikutnya"
                                 title="Tahan keranjang ini dan layani pelanggan berikutnya"
                             >
                                 <Pause className="w-5 h-5" />
@@ -524,13 +527,11 @@ export default function POSPage() {
                     {parkedCarts.length > 0 && (
                         <button
                             onClick={() => setShowHoldPanel(true)}
-                            /* WS-3 (perbaikan ke-4): di HP tombol ini
-                               (fixed bottom-6 left-6) menumpuk tepat di
-                               atas bar merah "Lihat Keranjang" (bottom-0,
-                               z-50) — diangkat ke bottom-24 supaya tidak
-                               menutupi bar keranjang; di desktop tetap
-                               bottom-6. */
-                            className="fixed bottom-24 md:bottom-6 left-6 z-40 px-4 py-3 bg-[#B45309] text-white rounded-full shadow-lg hover:bg-[#92400E] transition-all flex items-center gap-2 font-semibold"
+                            /* A-014: di desktop tombol ini (bottom-6 left-6)
+                               menumpuk panel shortcut (bottom-4 left-4) —
+                               dipindah ke kanan (right-6). Di HP tetap
+                               kiri bawah di atas bar keranjang (bottom-24). */
+                            className="fixed bottom-24 md:bottom-6 md:left-auto md:right-6 left-6 z-40 px-4 py-3 bg-[#B45309] text-white rounded-full shadow-lg hover:bg-[#92400E] transition-all flex items-center gap-2 font-semibold"
                         >
                             <Pause className="w-5 h-5" />
                             <span>Ditahan ({parkedCarts.length})</span>
@@ -576,6 +577,7 @@ export default function POSPage() {
                     onClose={() => setShowInvoicePreview(false)}
                     invoiceNumber={lastInvoice.number}
                     saleId={lastInvoice.saleId}
+                    showToast={showToast}
                 />
 
                 {/* Keyboard Shortcuts */}
@@ -587,7 +589,7 @@ export default function POSPage() {
                 />
                 {/* Mobile Cart Modal */}
                 {showMobileCart && (
-                    <div className="md:hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex flex-col">
+                    <div ref={modalRef} tabIndex={-1} className="md:hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex flex-col">
                         {/* Header */}
                         <div className="glass-card p-4 flex items-center justify-between border-b border-white/10">
                             <h2 className="text-lg font-semibold text-stone-100">Keranjang Belanja</h2>

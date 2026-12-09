@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { X, Camera, Loader2, Keyboard } from "lucide-react";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 // BarcodeDetector belum ada di lib.dom TypeScript — deklarasi minimal lokal.
 type BarcodeDetectorCtor = new (opts?: {
@@ -37,6 +38,7 @@ interface BarcodeScannerModalProps {
 const FORMATS = ["qr_code", "ean_13", "ean_8", "code_128", "code_39", "upc_a", "upc_e"];
 
 export function BarcodeScannerModal({ isOpen, onClose, onScanned }: BarcodeScannerModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -138,8 +140,8 @@ export function BarcodeScannerModal({ isOpen, onClose, onScanned }: BarcodeScann
   };
 
   return (
-    <div className="modal-overlay z-[60]">
-      <div className="modal-container w-full max-w-lg overflow-hidden">
+    <div className="modal-overlay z-[60]" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-lg overflow-hidden">
         <div className="flex items-center justify-between p-4 border-b border-white/10">
           <h2 className="text-lg font-semibold text-stone-100 flex items-center gap-2">
             <Camera className="w-5 h-5 text-[#E5484D]" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { hasMinimumRole } from "@/lib/utils/role";
@@ -26,15 +26,17 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
   const { data: session, status } = useSession();
   const router = useRouter();
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  // C-011: bedakan "akses memang ditutup" vs "gagal memeriksa (jaringan)".
+  const [fetchFailed, setFetchFailed] = useState(false);
 
   const normalizeRole = (role?: string) => (role || "").toUpperCase().replace(/[\s-]+/g, "_");
   const isSuperAdmin = normalizeRole(session?.user?.role) === "SUPER_ADMIN";
 
-  useEffect(() => {
-    if (status === "unauthenticated") {
-      router.replace("/login");
-    } else if (status === "authenticated" && !isSuperAdmin) {
-      // Halaman berbasis role (salesmen/points): tanpa matriks Akses Halaman.
+  // Cek hak akses — dipisah supaya tombol "Coba lagi" bisa memanggil ulang.
+  const checkAccess = useCallback(() => {
+    if (!isSuperAdmin) {
+      setFetchFailed(false);
+      setAllowed(null);
       const minRole = ROLE_GATED_PAGE_KEYS[pageKey];
       if (minRole) {
         setAllowed(hasMinimumRole(session, minRole));
@@ -49,9 +51,21 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
             setAllowed(false);
           }
         })
-        .catch(() => setAllowed(false));
+        .catch(() => {
+          // Gagal jaringan: jangan tampil sebagai "Halaman Tidak Tersedia".
+          setFetchFailed(true);
+          setAllowed(false);
+        });
     }
-  }, [status, isSuperAdmin, pageKey, router, session]);
+  }, [isSuperAdmin, pageKey, session]);
+
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      router.replace("/login");
+    } else if (status === "authenticated" && !isSuperAdmin) {
+      checkAccess();
+    }
+  }, [status, isSuperAdmin, checkAccess, router]);
 
   // Derived effective permission
   const isEffectiveAllowed = isSuperAdmin ? true : allowed;
@@ -66,6 +80,24 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
   }
 
   if (!isEffectiveAllowed) {
+    // Gagal memeriksa (mis. jaringan putus): tampilkan error + Coba lagi,
+    // bukan "Halaman Tidak Tersedia" yang menyesatkan.
+    if (fetchFailed) {
+      return (
+        <div className="max-w-md mx-auto mt-16 p-8 bg-[#211E1B] border border-white/10 rounded-2xl text-center shadow-lg">
+          <h2 className="text-xl font-bold text-stone-100 mb-2">Gagal Memeriksa Hak Akses</h2>
+          <p className="text-stone-400 text-sm">
+            Tidak bisa terhubung ke server. Periksa koneksi internet, lalu coba lagi.
+          </p>
+          <button
+            onClick={checkAccess}
+            className="mt-6 px-5 py-2.5 bg-red-900 hover:bg-red-800 text-white font-semibold rounded-lg transition shadow"
+          >
+            Coba lagi
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="max-w-md mx-auto mt-16 p-8 bg-[#211E1B] border border-white/10 rounded-2xl text-center shadow-lg">
         <div className="text-5xl mb-4">🚫</div>

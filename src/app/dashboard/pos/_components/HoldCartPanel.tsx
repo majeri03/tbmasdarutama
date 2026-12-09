@@ -7,6 +7,7 @@ import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { parkedCartTotal, type ParkedCart } from "@/lib/utils/hold-cart";
 import { formatCurrency } from "@/lib/utils/pos-helpers";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface HoldCartPanelProps {
   isOpen: boolean;
@@ -17,6 +18,7 @@ interface HoldCartPanelProps {
 }
 
 export function HoldCartPanel({ isOpen, carts, onClose, onResume, onDelete }: HoldCartPanelProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   if (!isOpen) return null;
 
   return (
@@ -24,8 +26,8 @@ export function HoldCartPanel({ isOpen, carts, onClose, onResume, onDelete }: Ho
        (overlay bg-black/80 blur-md + panel hampir solid); tadinya
        glass-card tembus pandang di atas bg-black/70, daftar
        keranjang ditahan bercampur dengan kartu produk di belakang. */
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-lg max-h-[80vh] flex flex-col">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-lg max-h-[80vh] flex flex-col">
         <div className="flex items-center justify-between p-4 border-b border-white/10">
           <h2 className="text-lg font-semibold text-stone-100 flex items-center gap-2">
             <Pause className="w-5 h-5 text-[#E5484D]" />

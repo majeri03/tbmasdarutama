@@ -7,6 +7,7 @@ import { getProducts } from "@/lib/actions/product.actions";
 import { createSale } from "@/lib/actions/sale.actions";
 import { PaymentMethod } from "@prisma/client";
 import { useToast, Toast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface SaleFormModalProps {
     onSuccess: () => void;
@@ -54,6 +55,7 @@ interface CartItem {
 
 export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
     const [isOpen, setIsOpen] = useState(false);
+    const modalRef = useModalChrome(() => setIsOpen(false), isOpen);
     const [loading, setLoading] = useState(false);
     const [customers, setCustomers] = useState<Customer[]>([]);
     const [products, setProducts] = useState<Product[]>([]);
@@ -279,8 +281,8 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
             </button>
 
             {isOpen && (
-                <div className="modal-overlay overflow-y-auto">
-                    <div className="modal-container max-w-7xl animate-modal-slide-up">
+                <div className="modal-overlay overflow-y-auto" onClick={() => setIsOpen(false)}>
+                    <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container max-w-7xl animate-modal-slide-up">
                         <form onSubmit={handleSubmit}>
                             <div className="modal-header bg-red-900">
                                 <h2 className="text-xl font-bold text-white flex items-center gap-2">
@@ -368,7 +370,13 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                                                     setSearchProduct(e.target.value);
                                                     setShowProductDropdown(true);
                                                 }}
-                                                onFocus={() => setShowProductDropdown(true)}
+                                                onFocus={(e) => {
+                                                    // A-018: dropdown terpotong bila input di
+                                                    // bawah area scroll .modal-body — gulir
+                                                    // input ke tampilan sebelum dropdown dibuka.
+                                                    e.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                                                    setShowProductDropdown(true);
+                                                }}
                                                 onBlur={() => {
                                                     // Delay to allow button click
                                                     setTimeout(() => setShowProductDropdown(false), 200);
@@ -438,7 +446,7 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                                                             </td>
                                                             <td>
                                                                 <input
-                                                                    type="number"
+                                                                    type="number" inputMode="numeric"
                                                                     min="1"
                                                                     value={item.quantity}
                                                                     onChange={(e) =>
@@ -449,7 +457,7 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                                                             </td>
                                                             <td>
                                                                 <input
-                                                                    type="number"
+                                                                    type="number" inputMode="numeric"
                                                                     min="0"
                                                                     value={item.unitPrice}
                                                                     onChange={(e) =>
@@ -460,7 +468,7 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                                                             </td>
                                                             <td>
                                                                 <input
-                                                                    type="number"
+                                                                    type="number" inputMode="numeric"
                                                                     min="0"
                                                                     value={item.discount}
                                                                     onChange={(e) =>
@@ -507,7 +515,7 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                                             <div className="grid grid-cols-2 gap-2">
                                                 <label className="label">Diskon Global (%)</label>
                                                 <input
-                                                    type="number"
+                                                    type="number" inputMode="numeric"
                                                     min="0"
                                                     max="100"
                                                     value={globalDiscount}
@@ -519,7 +527,7 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                                             <div className="grid grid-cols-2 gap-2">
                                                 <label className="label">Pajak (%)</label>
                                                 <input
-                                                    type="number"
+                                                    type="number" inputMode="numeric"
                                                     min="0"
                                                     max="100"
                                                     value={tax}
@@ -556,7 +564,7 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                                             <div className="grid grid-cols-2 gap-2 pt-2 border-t">
                                                 <label className="label-required">Dibayar:</label>
                                                 <input
-                                                    type="number"
+                                                    type="number" inputMode="numeric"
                                                     min="0"
                                                     value={paidAmount}
                                                     onChange={(e) => setPaidAmount(parseFloat(e.target.value) || 0)}
@@ -578,6 +586,11 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                                 </div>
                             </div>
 
+                            {error && (
+                                <div className="mx-6 mb-3 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-sm" role="alert">
+                                    {error}
+                                </div>
+                            )}
                             <div className="modal-footer">
                                 <button type="button" onClick={() => setIsOpen(false)} className="btn-secondary">
                                     Batal

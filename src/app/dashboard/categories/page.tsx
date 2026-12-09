@@ -215,7 +215,7 @@ export default function CategoriesPage() {
   const { totalSubCategories, totalProducts, categoriesWithSub } = globalStats;
 
   return (
-    <div className="min-h-screen p-6">
+    <div>
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Header */}
         <div className="glass-card p-6 animate-slide-up">
@@ -388,6 +388,7 @@ export default function CategoriesPage() {
             setShowSubCategoryFormModal(true);
           }}
           className="group relative p-4 rounded-full shadow-2xl transition-all hover:scale-110 bg-white/10 hover:bg-white/15"
+          aria-label="Tambah Sub-Kategori"
           title="Tambah Sub-Kategori"
         >
           <Folder className="w-6 h-6 text-white" />
@@ -400,6 +401,7 @@ export default function CategoriesPage() {
         <button
           onClick={handleAddCategory}
           className="group relative p-4 rounded-full shadow-2xl transition-all hover:scale-110 bg-red-900 hover:bg-red-800"
+          aria-label="Tambah Kategori"
           title="Tambah Kategori"
         >
           <Plus className="w-6 h-6 text-white" />

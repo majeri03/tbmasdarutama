@@ -248,6 +248,7 @@ export function ProductImageUploader({
                     type="button"
                     onClick={() => handleDelete(index)}
                     className="p-2 rounded-full bg-red-600 text-white hover:bg-red-700 transition-all opacity-0 group-hover:opacity-100"
+                    aria-label="Hapus"
                     title="Hapus"
                   >
                     <X className="w-4 h-4" />

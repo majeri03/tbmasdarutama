@@ -20,15 +20,18 @@ import { ShareInvoiceWhatsApp } from "@/app/dashboard/sales/_components/ShareInv
 // Import library untuk Direct Download PDF
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface InvoicePreviewProps {
     isOpen: boolean;
     onClose: () => void;
     invoiceNumber: string;
     saleId: string;
+    showToast?: (message: string, type: "success" | "error" | "info") => void;
 }
 
-export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: InvoicePreviewProps) {
+export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId, showToast: showToastProp }: InvoicePreviewProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
     const [isLoading, setIsLoading] = useState(false);
     const [isProcessingPdf, setIsProcessingPdf] = useState(false);
     const [isPrintingThermal, setIsPrintingThermal] = useState(false);
@@ -40,6 +43,8 @@ export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: Invoi
     const [activeLayout, setActiveLayout] = useState<string>("SURAT_JALAN");
     
     const { showToast } = useToast();
+    // Toast milik halaman POS supaya tetap tampil setelah modal ditutup.
+    const notify = showToastProp ?? showToast;
     
     // Ref ke iframe untuk keperluan download PDF
     const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -99,11 +104,11 @@ export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: Invoi
                 const html = generateInvoiceHtml(sale, setting, { layoutType: initialLayout });
                 setHtmlContent(html);
             } else {
-                showToast(saleResult.error || "Gagal memuat invoice", "error");
+                notify(saleResult.error || "Gagal memuat invoice", "error");
             }
         } catch (error) {
             console.error(error);
-            showToast("Terjadi kesalahan saat memuat data", "error");
+            notify("Terjadi kesalahan saat memuat data", "error");
         } finally {
             setIsLoading(false);
         }
@@ -119,7 +124,11 @@ export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: Invoi
 
     const handlePrint = () => {
         if (saleData) {
-            printInvoice(saleData, storeSetting || {} as StoreSetting, { layoutType: activeLayout });
+            // C-014: printInvoice kini mengembalikan false bila cetakan
+            // gagal dibuka (sebelumnya alert() native di dalam util).
+            if (!printInvoice(saleData, storeSetting || {} as StoreSetting, { layoutType: activeLayout })) {
+                notify("Gagal membuka cetakan. Coba lagi.", "error");
+            }
         }
     };
 
@@ -127,13 +136,13 @@ export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: Invoi
     const handleThermalPrint = async () => {
         if (!saleData) return;
         if (!isWebBluetoothSupported()) {
-            showToast("Browser ini tidak mendukung Web Bluetooth. Pakai Chrome/Edge terbaru.", "error");
+            notify("Browser ini tidak mendukung Web Bluetooth. Pakai Chrome/Edge terbaru.", "error");
             return;
         }
         setIsPrintingThermal(true);
         try {
             await printThermalReceipt(saleData, storeSetting);
-            showToast("Struk dikirim ke printer thermal", "success");
+            notify("Struk dikirim ke printer thermal", "success");
         } catch (err) {
             const message =
                 err instanceof Error ? err.message : "Gagal mencetak ke printer thermal";
@@ -141,7 +150,7 @@ export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: Invoi
             if (err instanceof DOMException && err.name === "NotFoundError") {
                 // pengguna menutup pemilih perangkat
             } else {
-                showToast(message, "error");
+                notify(message, "error");
             }
         } finally {
             setIsPrintingThermal(false);
@@ -209,10 +218,10 @@ export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: Invoi
                 pdf.save(`${prefix}-${saleData.invoiceNumber}.pdf`);
             }
 
-            showToast("PDF berhasil didownload!", "success");
+            notify("PDF berhasil didownload!", "success");
         } catch (err) {
             console.error("Gagal membuat PDF:", err);
-            showToast("Gagal mendownload PDF", "error");
+            notify("Gagal mendownload PDF", "error");
         } finally {
             setIsProcessingPdf(false);
         }
@@ -221,8 +230,8 @@ export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: Invoi
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden">
-            <div className="glass-card w-full max-w-4xl h-[92dvh] sm:h-[90vh] flex flex-col bg-[#1C1917] rounded-lg shadow-xl overflow-hidden">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 print:hidden" onClick={onClose}>
+            <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="glass-card w-full max-w-4xl h-[92dvh] sm:h-[90vh] flex flex-col bg-[#1C1917] rounded-lg shadow-xl overflow-hidden">
                 {/* Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 border-b border-white/10 bg-[#1C1917] gap-3">
                     <div>
@@ -340,6 +349,7 @@ export function InvoicePreview({ isOpen, onClose, invoiceNumber, saleId }: Invoi
                         onClick={handleThermalPrint}
                         disabled={isPrintingThermal || isLoading || !saleData}
                         className="flex-1 px-4 py-3 border border-white/15 rounded-lg hover:bg-white/[0.07] text-stone-100 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                        aria-label="Cetak struk ke printer thermal Bluetooth (Chrome/Edge)"
                         title="Cetak struk ke printer thermal Bluetooth (Chrome/Edge)"
                     >
                         {isPrintingThermal ? (

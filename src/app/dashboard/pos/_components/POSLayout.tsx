@@ -11,7 +11,7 @@ interface POSLayoutProps {
 
 export function POSLayout({ children, cart, customer, cartItemsCount }: POSLayoutProps) {
   return (
-    <div className="h-screen flex flex-col bg-[#141210] space-y-2 p-6">
+    <div className="flex-1 min-h-0 flex flex-col bg-[#141210] space-y-2 p-6">
       {/* Header */}
       <div className="flex-shrink-0 h-14 md:h-16 glass-card border-b border-white/10 flex items-center justify-between px-3 md:px-6">
         <div>
@@ -50,8 +50,13 @@ export function POSLayout({ children, cart, customer, cartItemsCount }: POSLayou
         </div>
       </div>
 
-      {/* Mobile Cart Button (Fixed Bottom) */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 p-3 glass-card border-t border-white/10 z-50">
+      {/* Mobile Cart Button (Fixed Bottom)
+          Fase 5: sebelumnya z-50, sama dengan .modal-overlay dan
+          dirender SETELAH {children} di DOM — saat modal POS dibuka
+          di HP, bar ini menimpa tepi bawah modal (tombol di footer
+          modal tertutup + bar tetap bisa diklik). Kini z-40: tetap di
+          atas konten halaman, selalu di bawah modal (z-50). */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] glass-card border-t border-white/10 z-40">
         <button
           onClick={() => {
             // Akan ditambahkan fungsi untuk buka cart modal

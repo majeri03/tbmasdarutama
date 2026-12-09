@@ -4,6 +4,7 @@ import { X, Package, DollarSign, Image as ImageIcon, Calendar, User, Tag } from 
 import { ProductStockBadge } from "./ProductStockBadge";
 import { ProductUnitDisplay } from "./ProductUnitDisplay";
 import { ProductImageDisplay } from "./ProductImageDisplay";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface Category {
   id: string;
@@ -72,10 +73,11 @@ interface ProductViewModalProps {
 }
 
 export function ProductViewModal({ product, onClose, onEdit }: ProductViewModalProps) {
+  const modalRef = useModalChrome(onClose);
   
   return (
-    <div className="modal-overlay overflow-y-auto">
-      <div className="modal-container w-full max-w-4xl animate-slide-up max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay overflow-y-auto" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-4xl animate-slide-up max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-[#1C1917]/95 backdrop-blur-sm z-10 flex items-center justify-between p-6 border-b border-white/10">
           <div className="flex items-center gap-3">
@@ -89,7 +91,7 @@ export function ProductViewModal({ product, onClose, onEdit }: ProductViewModalP
               <Package className="w-6 h-6 text-[#E5484D]" />
             </div>
             <div>
-              <h2 className="text-2xl font-bold text-stone-100">{product.name}</h2>
+              <h2 className="text-2xl font-bold text-stone-100 line-clamp-2" title={product.name}>{product.name}</h2>
               <div className="flex items-center gap-2 mt-1">
                 <span className="text-sm font-mono text-stone-400 bg-white/10 px-2 py-0.5 rounded">
                   {product.code}

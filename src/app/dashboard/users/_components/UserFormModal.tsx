@@ -8,6 +8,7 @@ import { userFormSchema, UserFormValues } from "@/lib/validations/user.schema";
 import { createUser, updateUser } from "@/lib/actions/user.actions";
 import PasswordChecklist from "@/components/ui/password-checklist";
 import { useToast, Toast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 // 1. Definisikan tipe data User (sesuai output dari getUsers)
 interface UserData {
@@ -31,6 +32,7 @@ interface Props {
 }
 
 export function UserFormModal({ isOpen, onClose, initialData }: Props) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
   const { toast, showToast, hideToast } = useToast();
   
@@ -110,7 +112,7 @@ export function UserFormModal({ isOpen, onClose, initialData }: Props) {
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay">
+    <div className="modal-overlay" onClick={onClose}>
         {toast && (
         <Toast 
             message={toast.message} 
@@ -120,23 +122,23 @@ export function UserFormModal({ isOpen, onClose, initialData }: Props) {
       )}
       {/* WS-6b (27 Nov 2026): overflow-hidden dihapus — menimpa aturan
           scroll .modal-container sehingga form user panjang terpotong. */}
-      <div className="modal-container w-full max-w-lg animate-in fade-in zoom-in duration-200">
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-lg animate-in fade-in zoom-in duration-200">
         <div className="flex items-center justify-between p-4 border-b border-white/10">
           <h2 className="text-lg font-bold text-stone-200">
             {initialData ? "Edit User" : "Tambah User Baru"}
           </h2>
-          <button onClick={onClose} className="p-1 hover:bg-white/10 rounded-full transition-colors">
+          <button onClick={onClose} aria-label="Tutup" className="min-w-[44px] min-h-[44px] p-2.5 hover:bg-white/10 rounded-full transition-colors flex items-center justify-center">
             <X className="w-5 h-5 text-stone-400" />
           </button>
         </div>
         <form onSubmit={form.handleSubmit(onSubmit)} className="p-6 space-y-4">
           {/* Nama & Email */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
                 <label className="text-xs font-semibold text-stone-400">Nama Lengkap</label>
                 <input
                 {...form.register("name")}
-                className="glass-input text-sm"
+                className="glass-input text-base"
                 placeholder="Nama user"
                 />
                 {form.formState.errors.name && <p className="text-xs text-red-500">{form.formState.errors.name.message}</p>}
@@ -146,7 +148,7 @@ export function UserFormModal({ isOpen, onClose, initialData }: Props) {
                 <input
                 type="email"
                 {...form.register("email")}
-                className="glass-input text-sm"
+                className="glass-input text-base"
                 placeholder="email@contoh.com"
                 />
                 {form.formState.errors.email && <p className="text-xs text-red-500">{form.formState.errors.email.message}</p>}
@@ -162,7 +164,7 @@ export function UserFormModal({ isOpen, onClose, initialData }: Props) {
                 <input
                 type="password"
                 {...form.register("password")}
-                className="glass-input text-sm"
+                className="glass-input text-base"
                 placeholder="******"
                 />
                 {passwordValue && (
@@ -189,7 +191,7 @@ export function UserFormModal({ isOpen, onClose, initialData }: Props) {
             <label className="text-xs font-semibold text-stone-400">No. Telepon</label>
             <input
               {...form.register("phone")}
-              className="glass-input text-sm"
+              className="glass-input text-base"
               placeholder="08..."
             />
           </div>
@@ -199,7 +201,7 @@ export function UserFormModal({ isOpen, onClose, initialData }: Props) {
             <textarea
               {...form.register("address")}
               rows={2}
-              className="glass-input text-sm resize-none"
+              className="glass-input text-base resize-none"
               placeholder="Alamat lengkap..."
             />
           </div>
