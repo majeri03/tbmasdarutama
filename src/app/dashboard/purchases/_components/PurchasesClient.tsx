@@ -1,7 +1,8 @@
 "use client";
 
+import { useToast, Toast } from "@/components/ui/toast";
 import { useState, useEffect, useCallback } from "react";
-import { Plus, Search, Filter } from "lucide-react";
+import { Plus, Search, Filter, ChevronLeft, ChevronRight } from "lucide-react";
 import { PurchaseStats } from "./PurchaseStats";
 import { PurchaseTable } from "./PurchaseTable";
 import { PurchaseFormModal } from "./PurchaseFormModal";
@@ -33,9 +34,17 @@ export function PurchasesClient() {
     });
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [currentPage, setCurrentPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+    const [totalCount, setTotalCount] = useState(0);
+    const { toast, showToast, hideToast } = useToast();
 
     // Filters
     const [search, setSearch] = useState("");
+    // A-021: debounce pencarian 400ms — sebelumnya tiap ketikan langsung
+    // memicu loadData (server action) tanpa jeda.
+    const [debouncedSearch, setDebouncedSearch] = useState(search);
     const [selectedSupplier, setSelectedSupplier] = useState("");
     const [selectedStatus, setSelectedStatus] = useState<PurchaseStatus | "">("");
     const [showFilters, setShowFilters] = useState(false);
@@ -50,17 +59,30 @@ export function PurchasesClient() {
     // Load data with useCallback to fix dependency warning
     const loadData = useCallback(async () => {
         setIsLoading(true);
+        setLoadError(null);
         try {
             const [purchasesResult, statsResult] = await Promise.all([
                 getAllPurchases({
-                    search,
+                    search: debouncedSearch,
                     supplierId: selectedSupplier || undefined,
                     status: selectedStatus || undefined,
+                    // A-006: sebelumnya selalu page 1 limit 10 — hanya 10
+                    // PO pertama yang bisa dilihat, tanpa pager.
+                    page: currentPage,
+                    limit: 10,
                 }),
                 getPurchaseStatistics(),
             ]);
 
+            if (!purchasesResult.success) {
+                setLoadError(purchasesResult.error || "Gagal memuat data pembelian.");
+            }
+
             if (purchasesResult.success && purchasesResult.data) {
+                if (purchasesResult.pagination) {
+                    setTotalPages(purchasesResult.pagination.totalPages);
+                    setTotalCount(purchasesResult.pagination.total);
+                }
                 // Transform Decimal to number
                 const transformedPurchases = purchasesResult.data.map((purchase) => ({
                     ...purchase,
@@ -91,10 +113,11 @@ export function PurchasesClient() {
             }
         } catch (error) {
             console.error("Error loading data:", error);
+            setLoadError("Gagal memuat data. Periksa koneksi lalu coba lagi.");
         } finally {
             setIsLoading(false);
         }
-    }, [search, selectedSupplier, selectedStatus]);
+    }, [debouncedSearch, selectedSupplier, selectedStatus, currentPage]);
 
     const loadSuppliers = async () => {
         const result = await getSuppliers();
@@ -102,6 +125,18 @@ export function PurchasesClient() {
             setSuppliers(result.data);
         }
     };
+
+    // A-021: debounce pencarian
+    useEffect(() => {
+        const t = setTimeout(() => setDebouncedSearch(search), 400);
+        return () => clearTimeout(t);
+    }, [search]);
+
+    // Kembali ke halaman 1 saat filter berubah (kalau tidak, halaman 3
+    // bisa kosong padahal hasil filter hanya 1 halaman).
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [debouncedSearch, selectedSupplier, selectedStatus]);
 
     // Load data
     useEffect(() => {
@@ -241,7 +276,7 @@ export function PurchasesClient() {
                     {(search || selectedSupplier || selectedStatus) && (
                         <div className="mt-4 flex items-center justify-between">
                             <p className="text-sm text-stone-400">
-                                Menampilkan {purchases.length} hasil
+                                Menampilkan {purchases.length} dari {totalCount} PO
                             </p>
                             <button
                                 onClick={handleClearFilters}
@@ -262,14 +297,51 @@ export function PurchasesClient() {
                         <span className="ml-3 text-stone-400">Memuat data...</span>
                     </div>
                 </div>
+            ) : loadError ? (
+                <div className="glass-card p-8 text-center">
+                    <p className="text-stone-200 font-medium">{loadError}</p>
+                    <button onClick={loadData} className="btn-primary mt-4">
+                        Coba lagi
+                    </button>
+                </div>
             ) : (
-                <PurchaseTable
-                    purchases={purchases}
-                    onView={handleView}
-                    onEdit={handleEdit}
-                    onDelete={handleDelete}
-                    onReceive={handleReceive}
-                />
+                <>
+                    <PurchaseTable
+                        purchases={purchases}
+                        onView={handleView}
+                        onEdit={handleEdit}
+                        onDelete={handleDelete}
+                        onReceive={handleReceive}
+                    />
+                    {/* A-006: pager */}
+                    {totalPages > 1 && (
+                        <div className="flex items-center justify-between gap-3 pt-1">
+                            <p className="text-sm text-stone-400">
+                                Halaman {currentPage} dari {totalPages} ({totalCount} PO)
+                            </p>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                    disabled={currentPage <= 1}
+                                    aria-label="Halaman sebelumnya"
+                                    className="min-w-[44px] min-h-[44px] px-3 rounded-lg border border-white/10 text-stone-200 hover:bg-white/5 disabled:opacity-40 flex items-center justify-center gap-1"
+                                >
+                                    <ChevronLeft className="w-4 h-4" />
+                                    <span className="hidden sm:inline">Sebelumnya</span>
+                                </button>
+                                <button
+                                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                    disabled={currentPage >= totalPages}
+                                    aria-label="Halaman berikutnya"
+                                    className="min-w-[44px] min-h-[44px] px-3 rounded-lg border border-white/10 text-stone-200 hover:bg-white/5 disabled:opacity-40 flex items-center justify-center gap-1"
+                                >
+                                    <span className="hidden sm:inline">Berikutnya</span>
+                                    <ChevronRight className="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </>
             )}
 
             {/* Modals */}
@@ -281,6 +353,7 @@ export function PurchasesClient() {
                 }}
                 onSuccess={handleSuccess}
                 purchase={selectedPurchase || undefined}
+                notify={showToast}
             />
 
             <PurchaseViewModal
@@ -300,6 +373,7 @@ export function PurchasesClient() {
                 }}
                 onSuccess={handleSuccess}
                 purchase={selectedPurchase}
+                notify={showToast}
             />
 
             <DeletePurchaseDialog
@@ -310,7 +384,12 @@ export function PurchasesClient() {
                 }}
                 onSuccess={handleSuccess}
                 purchase={selectedPurchase}
+                notify={showToast}
             />
+            {/* Toast — A-005/A-011: toast modal (notify) dirender di sini */}
+            {toast && (
+                <Toast message={toast.message} type={toast.type} onClose={hideToast} />
+            )}
         </div>
     );
 }

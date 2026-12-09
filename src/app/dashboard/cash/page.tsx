@@ -25,11 +25,11 @@ export default async function CashPage() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Kas</h1>
+          <h1 className="text-2xl font-bold text-stone-100">Kas</h1>
           <p className="page-subtitle">Arus kas masuk dan keluar toko</p>
         </div>
         <div className="glass-card p-6 text-center">
-          <p className="text-gray-600">
+          <p className="text-stone-400">
             Halaman Kas hanya untuk ADMIN dan SUPER_ADMIN.
           </p>
           <Link
@@ -46,7 +46,7 @@ export default async function CashPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Kas</h1>
+        <h1 className="text-2xl font-bold text-stone-100">Kas</h1>
         <p className="page-subtitle">
           Saldo dan arus kas masuk / keluar toko — termasuk kas masuk otomatis
           dari penjualan

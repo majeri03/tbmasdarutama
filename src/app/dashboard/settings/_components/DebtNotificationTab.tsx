@@ -14,6 +14,7 @@ import {
 } from "@/lib/actions/debt-notification.actions";
 import { useToast } from "@/components/ui/toast";
 import { Toast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 // PKG-H (23 Nov 2026, email pengingat utang): tab "Notifikasi Utang" di
 // Pengaturan — KHUSUS SUPER_ADMIN (server juga menolak role lain di
@@ -94,6 +95,7 @@ export default function DebtNotificationTab() {
   // Hapus diklik 3x tanpa modal/toast. testResult bertahan di layar
   // (toast hanya 3 detik) supaya hasil kirim tes selalu terlihat.
   const [deletingRecipient, setDeletingRecipient] = useState<RecipientRow | null>(null);
+  const modalRef = useModalChrome(() => setDeletingRecipient(null), deletingRecipient !== null);
   const [deleting, setDeleting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; at: Date; message: string } | null>(null);
 
@@ -327,7 +329,7 @@ export default function DebtNotificationTab() {
           </p>
           <div className="flex items-center gap-2 flex-wrap">
             <input
-              type="number"
+              type="number" inputMode="numeric"
               min={1}
               max={365}
               step={1}
@@ -338,7 +340,7 @@ export default function DebtNotificationTab() {
             />
             <span className="text-sm text-stone-400">hari,</span>
             <input
-              type="number"
+              type="number" inputMode="numeric"
               min={1}
               max={365}
               step={1}
@@ -349,7 +351,7 @@ export default function DebtNotificationTab() {
             />
             <span className="text-sm text-stone-400">hari, dan</span>
             <input
-              type="number"
+              type="number" inputMode="numeric"
               min={1}
               max={365}
               step={1}
@@ -365,7 +367,7 @@ export default function DebtNotificationTab() {
           <label className="label">Sertakan juga utang yang akan jatuh tempo dalam (hari)</label>
           <div className="flex items-center gap-2">
             <input
-              type="number"
+              type="number" inputMode="numeric"
               min={0}
               max={30}
               step={1}
@@ -450,6 +452,7 @@ export default function DebtNotificationTab() {
                         className={`text-xs font-medium px-2 py-1 rounded-full ${
                           r.isActive ? "bg-green-500/15 text-green-400" : "bg-white/[0.08] text-stone-400"
                         }`}
+                        aria-label="Klik untuk mengubah status"
                         title="Klik untuk mengubah status"
                       >
                         {r.isActive ? "Aktif" : "Nonaktif"}
@@ -538,8 +541,8 @@ export default function DebtNotificationTab() {
 
       {/* ---------- Modal konfirmasi hapus penerima (item 174) ---------- */}
       {deletingRecipient && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-[#1C1917] border border-white/10 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setDeletingRecipient(null)}>
+          <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="bg-[#1C1917] border border-white/10 rounded-2xl shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto">
             <div className="px-6 py-4 bg-[#7F1D1D]">
               <h3 className="font-bold text-white text-lg">Hapus Penerima Email?</h3>
             </div>

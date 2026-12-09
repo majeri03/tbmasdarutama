@@ -9,6 +9,7 @@ import { printInvoice, generateInvoiceHtml, InvoiceData, StoreSetting } from "@/
 // Import library untuk Direct Download
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface SaleInvoicePDFProps {
   isOpen: boolean;
@@ -17,6 +18,7 @@ interface SaleInvoicePDFProps {
 }
 
 export function SaleInvoicePDF({ isOpen, onClose, saleId }: SaleInvoicePDFProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
   const [isProcessingPdf, setIsProcessingPdf] = useState(false); // State khusus untuk download PDF
   const [htmlContent, setHtmlContent] = useState<string>("");
@@ -172,7 +174,7 @@ export function SaleInvoicePDF({ isOpen, onClose, saleId }: SaleInvoicePDFProps)
 
     } catch (err) {
       console.error("Gagal membuat PDF:", err);
-      alert("Gagal mendownload PDF. Silakan coba gunakan tombol Print > Save as PDF.");
+      setError("Gagal mendownload PDF. Silakan coba gunakan tombol Print > Save as PDF.");
     } finally {
       setIsProcessingPdf(false);
     }
@@ -181,8 +183,8 @@ export function SaleInvoicePDF({ isOpen, onClose, saleId }: SaleInvoicePDFProps)
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 print:hidden">
-      <div className="glass-card w-full max-w-4xl h-[92dvh] sm:h-[90vh] flex flex-col rounded-lg shadow-xl overflow-hidden">
+    <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 print:hidden" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="glass-card w-full max-w-4xl h-[92dvh] sm:h-[90vh] flex flex-col rounded-lg shadow-xl overflow-hidden">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 border-b border-white/10 gap-3">
           <div>
@@ -306,7 +308,7 @@ export function SaleInvoicePDF({ isOpen, onClose, saleId }: SaleInvoicePDFProps)
             {isProcessingPdf ? (
                  <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Processing...</span>
+                    <span>Memproses...</span>
                  </>
             ) : (
                  <>

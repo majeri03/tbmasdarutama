@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Trash2, X, AlertTriangle, Loader2 } from "lucide-react";
 import { deleteUnit } from "@/lib/actions/unit.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface DeleteUnitDialogProps {
   unit: {
@@ -20,6 +21,7 @@ export function DeleteUnitDialog({
   onSuccess,
   onError,
 }: DeleteUnitDialogProps) {
+  const modalRef = useModalChrome(onClose);
   const [loading, setLoading] = useState(false);
 
   const handleDelete = async () => {
@@ -42,8 +44,8 @@ export function DeleteUnitDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/20 backdrop-blur-sm animate-fade-in">
-      <div className="glass-card p-6 w-full max-w-md animate-slide-up">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/20 backdrop-blur-sm animate-fade-in" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="glass-card p-6 w-full max-w-md animate-slide-up">
         {/* Header */}
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-center gap-3">

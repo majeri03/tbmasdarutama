@@ -7,6 +7,7 @@ import { updateDeliveryOrder } from "@/lib/actions/delivery-order.actions";
 import { updateCustomer } from "@/lib/actions/customer.actions";
 import { getFleetVehicles, FleetVehicleOption } from "@/lib/actions/fleet.actions";
 import { useToast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface EditDeliveryOrderModalProps {
   isOpen: boolean;
@@ -30,6 +31,7 @@ export function EditDeliveryOrderModal({
   deliveryOrder,
   notify: notifyProp,
 }: EditDeliveryOrderModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [fleetList, setFleetList] = useState<FleetVehicleOption[]>([]);
@@ -230,8 +232,8 @@ export function EditDeliveryOrderModal({
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-2xl max-h-[92vh] overflow-hidden flex flex-col border border-white/10">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-2xl max-h-[92vh] overflow-hidden flex flex-col border border-white/10">
         {/* Header */}
         <div className="bg-red-900 px-6 py-4 flex items-center justify-between text-white">
           <div>
@@ -398,7 +400,7 @@ export function EditDeliveryOrderModal({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-3 py-1.5 text-xs font-medium text-stone-300 bg-white/10 hover:bg-white/15 border border-white/10 rounded-xl transition-colors shadow-sm"
+                    className="px-3 py-2.5 min-h-[44px] text-xs font-medium text-stone-300 bg-white/10 hover:bg-white/15 border border-white/10 rounded-xl transition-colors shadow-sm"
                     disabled={isUploading}
                   >
                     Ganti Foto
@@ -406,7 +408,8 @@ export function EditDeliveryOrderModal({
                   <button
                     type="button"
                     onClick={() => setProofImage("")}
-                    className="p-2 text-red-300 hover:bg-red-500/15 rounded-xl transition-colors"
+                    aria-label="Hapus foto bukti"
+                    className="min-w-[44px] min-h-[44px] p-2.5 text-red-300 hover:bg-red-500/15 rounded-xl transition-colors flex items-center justify-center"
                     title="Hapus foto bukti"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -415,6 +418,15 @@ export function EditDeliveryOrderModal({
               </div>
             ) : (
               <div
+role="button"
+                tabIndex={0}
+                aria-label="Unggah foto bukti pengiriman"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
                 onClick={() => fileInputRef.current?.click()}
                 className="border-2 border-dashed border-white/15 hover:border-[#E5484D] hover:bg-[#E5484D]/10 rounded-xl p-5 text-center cursor-pointer transition-colors"
               >

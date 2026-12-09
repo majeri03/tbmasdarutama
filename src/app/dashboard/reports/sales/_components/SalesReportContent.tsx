@@ -40,7 +40,7 @@ export default function SalesReportContent({ data, dateFrom, dateTo }: SalesRepo
   const period = `${formatDateWita(dateFrom)} - ${formatDateWita(dateTo)}`;
 
   return (
-    <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-stone-100 print:text-[#111111]">
+    <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-[#111111]">
       <ReportHeader
         title="Laporan Penjualan"
         period={period}

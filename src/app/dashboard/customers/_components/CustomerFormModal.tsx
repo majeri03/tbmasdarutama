@@ -8,6 +8,7 @@ import type {
   CreateCustomerInput,
   UpdateCustomerInput,
 } from "@/lib/validations/customer.schema";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface Customer {
   id: string;
@@ -37,7 +38,9 @@ export function CustomerFormModal({
   customer,
   mode,
 }: CustomerFormModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState("");
   const [formData, setFormData] = useState<CreateCustomerInput>({
     name: "",
     phone: "",
@@ -77,6 +80,7 @@ export function CustomerFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError("");
     setLoading(true);
 
     try {
@@ -98,11 +102,13 @@ export function CustomerFormModal({
         );
         onClose();
       } else {
-        alert(result.error || "Terjadi kesalahan");
+        // C-014: sebelumnya alert() native — kini banner inline di dekat
+        // tombol Simpan, supaya gagal simpan terlihat tanpa dialog sistem.
+        setFormError(result.error || "Terjadi kesalahan");
       }
     } catch (error) {
       console.error("Error submitting customer:", error);
-      alert("Terjadi kesalahan saat menyimpan customer");
+      setFormError("Terjadi kesalahan saat menyimpan customer");
     } finally {
       setLoading(false);
     }
@@ -111,8 +117,8 @@ export function CustomerFormModal({
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-2xl max-h-[90vh] overflow-y-auto animate-slide-up">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-2xl max-h-[90vh] overflow-y-auto animate-slide-up">
         {/* Header */}
         <div className="sticky top-0 bg-[#1C1917]/85 backdrop-blur-sm border-b border-white/10 p-6 flex items-center justify-between z-10">
           <div>
@@ -295,6 +301,13 @@ export function CustomerFormModal({
               </div>
             </div>
           </div>
+
+          {/* Error simpan — tampil di dekat tombol submit */}
+          {formError && (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300" role="alert">
+              {formError}
+            </div>
+          )}
 
           {/* Actions */}
           <div className="flex gap-3 pt-6 -mx-6 -mb-6 px-6 pb-6 bg-white/5 border-t border-white/10 rounded-b-3xl">

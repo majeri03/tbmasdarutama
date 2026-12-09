@@ -224,7 +224,7 @@ function removeIframe(iframe: HTMLIFrameElement) {
 }
 
 // 2. Fungsi Print (ASYNC: Mengambil Data Toko Dulu Baru Print)
-export async function printDeliveryOrder(deliveryOrder: DeliveryOrderData) {
+export async function printDeliveryOrder(deliveryOrder: DeliveryOrderData): Promise<boolean> {
   // Buka window kosong dulu agar tidak kena popup blocker
   const printWindow = window.open("", "_blank");
 
@@ -254,7 +254,9 @@ export async function printDeliveryOrder(deliveryOrder: DeliveryOrderData) {
     } catch (error) {
         console.error("Gagal print:", error);
         printWindow.document.write("<p>Gagal memuat surat jalan.</p>");
+        return false;
     }
+    return true;
   } else {
     // Pop-up diblokir (umum di HP): cetak lewat iframe tersembunyi.
     try {
@@ -268,15 +270,18 @@ export async function printDeliveryOrder(deliveryOrder: DeliveryOrderData) {
         }
         window.setTimeout(() => removeIframe(iframe), 1000);
     } catch (error) {
+        // C-014: sebelumnya alert() native — kini kembalikan false
+        // supaya pemanggil menampilkan toast.
         console.error("Gagal print:", error);
-        alert("Gagal mencetak surat jalan.");
+        return false;
     }
   }
+  return true;
 }
 
 // 3. Fungsi Download PDF — PDF ASLI (jsPDF + html2canvas, A4 multi-halaman),
 //    bukan lagi file .html. Surat jalan panjang mengalir ke halaman 2 dst.
-export async function downloadDeliveryOrderPDF(deliveryOrder: DeliveryOrderData) {
+export async function downloadDeliveryOrderPDF(deliveryOrder: DeliveryOrderData): Promise<boolean> {
     let iframe: HTMLIFrameElement | null = null;
     try {
         const settings = await loadStoreSetting();
@@ -315,9 +320,11 @@ export async function downloadDeliveryOrderPDF(deliveryOrder: DeliveryOrderData)
 
         pdf.save(`SJ-${deliveryOrder.doNumber}.pdf`);
     } catch (error) {
+        // C-014: sebelumnya alert() native — kini kembalikan false.
         console.error("Gagal download:", error);
-        alert("Gagal mendownload surat jalan.");
+        return false;
     } finally {
         if (iframe) removeIframe(iframe);
     }
+    return true;
 }

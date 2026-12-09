@@ -33,10 +33,10 @@ export function CartSummary({ calculation, customer, discount, onDiscountChange 
         <div className="flex items-center gap-1 flex-1">
           <span className="text-xs text-stone-400">Rp</span>
           <input
-            type="number"
+            type="number" inputMode="numeric"
             value={discount}
             onChange={(e) => onDiscountChange(parseFloat(e.target.value) || 0)}
-            className="flex-1 px-2 py-1 text-sm border border-white/15 bg-white/[0.06] text-stone-100 rounded focus:outline-none focus:ring-1 focus:ring-[#7F1D1D]"
+            className="flex-1 px-2 py-1 text-base border border-white/15 bg-white/[0.06] text-stone-100 rounded focus:outline-none focus:ring-1 focus:ring-[#7F1D1D]"
             min="0"
             placeholder="0"
           />

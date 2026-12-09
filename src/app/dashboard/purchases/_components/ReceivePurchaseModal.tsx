@@ -6,12 +6,14 @@ import { useToast } from "@/components/ui/toast";
 import { receivePurchase } from "@/lib/actions/purchase.actions";
 import { PurchaseData } from "@/types/purchase";
 import { formatCurrency } from "@/lib/utils/pos-helpers";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface ReceivePurchaseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
   purchase: PurchaseData | null;
+  notify?: (message: string, type: "success" | "error" | "info") => void;
 }
 
 export function ReceivePurchaseModal({
@@ -19,11 +21,16 @@ export function ReceivePurchaseModal({
   onClose,
   onSuccess,
   purchase,
+  notify: notifyProp,
 }: ReceivePurchaseModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
   const [receivedDate, setReceivedDate] = useState(new Date().toISOString().split("T")[0]);
   const [notes, setNotes] = useState("");
   const { showToast } = useToast();
+  // Pola notify (seperti modal DO): toast milik induk supaya tetap
+  // tampil setelah modal ditutup; fallback ke toast lokal bila dipakai sendiri.
+  const notify = notifyProp ?? showToast;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,14 +47,14 @@ export function ReceivePurchaseModal({
       });
 
       if (result.success) {
-        showToast(result.message || "Barang berhasil diterima", "success");
+        notify(result.message || "Barang berhasil diterima", "success");
         onSuccess();
         onClose();
       } else {
-        showToast(result.error || "Gagal menerima barang", "error");
+        notify(result.error || "Gagal menerima barang", "error");
       }
     } catch {
-      showToast("Terjadi kesalahan", "error");
+      notify("Terjadi kesalahan", "error");
     } finally {
       setIsLoading(false);
     }
@@ -56,8 +63,8 @@ export function ReceivePurchaseModal({
   if (!isOpen || !purchase) return null;
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-2xl">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-2xl">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-white/10">
           <div className="flex items-center gap-3">
@@ -164,10 +171,10 @@ export function ReceivePurchaseModal({
               placeholder="Kondisi barang, dll..."
             />
           </div>
-        </form>
 
-        {/* Footer */}
-        <div className="p-4 border-t border-white/10 flex gap-2 bg-white/5 justify-end bg-white/5">
+          {/* Footer — A-022: sebelumnya di luar <form> sehingga tombol
+              Enter tidak submit; kini di dalam form. */}
+          <div className="p-4 border-t border-white/10 flex gap-2 bg-white/5 justify-end">
           <button
             type="button"
             onClick={onClose}
@@ -177,14 +184,15 @@ export function ReceivePurchaseModal({
             Batal
           </button>
           <button
-            onClick={handleSubmit}
+            type="submit"
             disabled={isLoading}
             className="px-6 py-2 bg-green-700 text-white rounded-xl disabled:opacity-50 transition-all flex items-center gap-2"
           >
             <CheckCircle className="w-4 h-4" />
             {isLoading ? "Memproses..." : "Terima Barang"}
           </button>
-        </div>
+          </div>
+        </form>
       </div>
     </div>
   );

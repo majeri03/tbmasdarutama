@@ -117,7 +117,9 @@ export default function LandingNavbar({ store }: Props) {
           {/* Mobile Menu Button */}
           <button
             onClick={() => setIsOpen(!isOpen)}
-            className="md:hidden p-2 rounded-lg hover:bg-white/10 transition-colors"
+            aria-label={isOpen ? "Tutup menu" : "Buka menu"}
+            aria-expanded={isOpen}
+            className="md:hidden min-w-[44px] min-h-[44px] p-2.5 rounded-lg hover:bg-white/10 transition-colors flex items-center justify-center"
           >
             {isOpen ? (
               <X className="w-6 h-6 text-stone-200" />

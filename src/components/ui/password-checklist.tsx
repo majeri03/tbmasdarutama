@@ -32,7 +32,7 @@ export default function PasswordChecklist({
           : "bg-red-500";
 
   return (
-    <div className="mt-2 space-y-2">
+    <div className="mt-2 space-y-2" aria-live="polite">
       <ul className="space-y-1">
         {checklist.map((item) => (
           <li

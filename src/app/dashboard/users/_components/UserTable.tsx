@@ -103,6 +103,7 @@ export default function UserTable({ users }: { users: UserData[] }) {
                             onClick={() => handleResendOtp(user)}
                             disabled={resendingId === user.id}
                             className="p-2 text-amber-400 hover:bg-amber-500/10 rounded-lg transition-colors disabled:opacity-50"
+                            aria-label="Kirim ulang kode OTP"
                             title="Kirim ulang kode OTP"
                           >
                             {resendingId === user.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
@@ -122,6 +123,7 @@ export default function UserTable({ users }: { users: UserData[] }) {
                       <button
                         onClick={() => { setSelectedUser(user); setIsEditOpen(true); }}
                         className="p-2 text-[#E5484D] hover:bg-[#7F1D1D]/25 rounded-lg transition-colors"
+                        aria-label="Edit User"
                         title="Edit User"
                       >
                         <Edit className="w-4 h-4" />
@@ -129,6 +131,7 @@ export default function UserTable({ users }: { users: UserData[] }) {
                       <button
                         onClick={() => { setSelectedUser(user); setIsDeleteOpen(true); }}
                         className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
+                        aria-label="Hapus User"
                         title="Hapus User"
                       >
                         <Trash2 className="w-4 h-4" />

@@ -123,6 +123,7 @@ export function CustomerDebtTable({
                     <button
                       onClick={() => onView(debt)}
                       className="p-2 text-stone-400 hover:bg-white/10 rounded-lg transition-colors"
+                      aria-label="Lihat Detail"
                       title="Lihat Detail"
                     >
                       <Eye className="w-4 h-4" />
@@ -131,6 +132,7 @@ export function CustomerDebtTable({
                       <button
                         onClick={() => onPay(debt)}
                         className="p-2 text-green-400 hover:bg-green-500/10 rounded-lg transition-colors"
+                        aria-label="Bayar"
                         title="Bayar"
                       >
                         <DollarSign className="w-4 h-4" />
@@ -140,6 +142,7 @@ export function CustomerDebtTable({
                       <button
                         onClick={() => onDelete(debt)}
                         className="p-2 text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
+                        aria-label="Hapus"
                         title="Hapus"
                       >
                         <Trash2 className="w-4 h-4" />

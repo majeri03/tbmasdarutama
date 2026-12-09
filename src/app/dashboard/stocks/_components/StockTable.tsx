@@ -336,6 +336,7 @@ export function StockTable({
                         <button
                           onClick={() => onView(movement)}
                           className="p-2 hover:bg-white/10 text-stone-400 rounded-lg transition-colors"
+                          aria-label="Lihat Detail"
                           title="Lihat Detail"
                         >
                           <Eye className="w-4 h-4" />
@@ -343,6 +344,7 @@ export function StockTable({
                         <button
                           onClick={() => onDelete(movement)}
                           className="p-2 hover:bg-red-500/10 text-red-300 rounded-lg transition-colors"
+                          aria-label="Hapus"
                           title="Hapus"
                         >
                           <Trash2 className="w-4 h-4" />

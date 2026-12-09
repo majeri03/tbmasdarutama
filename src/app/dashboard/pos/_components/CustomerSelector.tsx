@@ -130,7 +130,7 @@ export function CustomerSelector({ selectedCustomer, onSelectCustomer, onQuickAd
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
                                     placeholder="Cari customer..."
-                                    className="w-full pl-10 pr-3 py-2 border border-white/15 bg-white/[0.06] text-stone-100 placeholder:text-stone-500 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#7F1D1D]"
+                                    className="w-full pl-10 pr-3 py-2 border border-white/15 bg-white/[0.06] text-stone-100 placeholder:text-stone-500 rounded-lg text-base focus:outline-none focus:ring-2 focus:ring-[#7F1D1D]"
                                     autoFocus
                                 />
                             </div>

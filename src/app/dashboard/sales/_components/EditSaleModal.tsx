@@ -17,6 +17,7 @@ import { getCustomers } from "@/lib/actions/customer.actions";
 import { getProducts } from "@/lib/actions/product.actions";
 import { PaymentMethod } from "@prisma/client";
 import { useToast, Toast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface Customer {
   id: string;
@@ -62,6 +63,7 @@ interface EditSaleModalProps {
 const PROOF_TAG_RE = /\[BUKTI_TF\]:\s*[^\s\]\n]+/g;
 
 export function EditSaleModal({ saleId, onClose, onSuccess }: EditSaleModalProps) {
+  const modalRef = useModalChrome(onClose);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -303,8 +305,9 @@ export function EditSaleModal({ saleId, onClose, onSuccess }: EditSaleModalProps
   );
 
   return (
-    <div className="modal-overlay overflow-y-auto">
-      <div className="modal-container max-w-4xl animate-modal-slide-up">
+    <>
+    <div className="modal-overlay overflow-y-auto" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container max-w-4xl animate-modal-slide-up">
         <div className="modal-header bg-amber-600">
           <h2 className="text-lg font-semibold text-white flex items-center gap-2">
             <Pencil className="w-5 h-5" />
@@ -440,7 +443,7 @@ export function EditSaleModal({ saleId, onClose, onSuccess }: EditSaleModalProps
                       <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">
                         Qty
                         <input
-                          type="number"
+                          type="number" inputMode="numeric"
                           min={1}
                           value={item.quantity}
                           onChange={(e) => updateItem(idx, "quantity", parseInt(e.target.value) || 1)}
@@ -451,7 +454,7 @@ export function EditSaleModal({ saleId, onClose, onSuccess }: EditSaleModalProps
                       <label className="text-[11px] font-medium uppercase tracking-wide text-stone-400">
                         Diskon
                         <input
-                          type="number"
+                          type="number" inputMode="numeric"
                           min={0}
                           value={item.discount}
                           onChange={(e) => updateItem(idx, "discount", parseFloat(e.target.value) || 0)}
@@ -482,7 +485,7 @@ export function EditSaleModal({ saleId, onClose, onSuccess }: EditSaleModalProps
               <div>
                 <label className="label">Diskon Total (Rp)</label>
                 <input
-                  type="number"
+                  type="number" inputMode="numeric"
                   min={0}
                   value={discountAmount}
                   onChange={(e) => setDiscountAmount(parseFloat(e.target.value) || 0)}
@@ -493,7 +496,7 @@ export function EditSaleModal({ saleId, onClose, onSuccess }: EditSaleModalProps
               <div>
                 <label className="label">Pajak (Rp)</label>
                 <input
-                  type="number"
+                  type="number" inputMode="numeric"
                   min={0}
                   value={taxAmount}
                   onChange={(e) => setTaxAmount(parseFloat(e.target.value) || 0)}
@@ -504,7 +507,7 @@ export function EditSaleModal({ saleId, onClose, onSuccess }: EditSaleModalProps
               <div>
                 <label className="label">Jumlah Bayar (Rp)</label>
                 <input
-                  type="number"
+                  type="number" inputMode="numeric"
                   min={0}
                   value={paidAmount}
                   onChange={(e) => setPaidAmount(parseFloat(e.target.value) || 0)}
@@ -555,8 +558,11 @@ export function EditSaleModal({ saleId, onClose, onSuccess }: EditSaleModalProps
             </div>
           </form>
         )}
-        {toast && <Toast message={toast.message} type={toast.type} onClose={hideToast} />}
       </div>
     </div>
+    {/* Toast HARUS di luar .modal-container: backdrop-filter + overflow
+        container membuat Toast fixed terjebak & ikut scroll (C-001). */}
+    {toast && <Toast message={toast.message} type={toast.type} onClose={hideToast} />}
+    </>
   );
 }

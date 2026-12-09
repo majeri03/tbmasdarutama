@@ -204,7 +204,7 @@ export default function CashClient() {
                 Jumlah (Rp) <span className="text-red-500">*</span>
               </label>
               <input
-                type="number"
+                type="number" inputMode="numeric"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 className="input-field"
@@ -316,9 +316,12 @@ export default function CashClient() {
             <p className="mt-4 text-stone-400">Memuat data kas...</p>
           </div>
         ) : error ? (
-          <p className="text-sm text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-2">
-            {error}
-          </p>
+          <div className="flex flex-col sm:flex-row items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3">
+            <p className="flex-1 text-sm text-red-300">{error}</p>
+            <button onClick={loadData} className="btn-primary min-h-[44px] whitespace-nowrap">
+              Coba lagi
+            </button>
+          </div>
         ) : !data || data.transactions.length === 0 ? (
           <p className="text-center text-stone-400 py-12">
             Belum ada arus kas pada periode ini.

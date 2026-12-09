@@ -24,6 +24,7 @@ import {
 import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { notifyNotificationsChanged } from "./_components/NotificationBell";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 type NotifType =
   | "NEW_ORDER"
@@ -122,6 +123,7 @@ export default function NotificationsPage() {
   // tidak ada toast, 14 notifikasi terbaca tetap ada. Sekarang modal di
   // dalam aplikasi.
   const [showClearReadConfirm, setShowClearReadConfirm] = useState(false);
+  const modalRef = useModalChrome(() => setShowClearReadConfirm(false), showClearReadConfirm);
   const [clearing, setClearing] = useState(false);
   // Batch 7 item 194 (b) — pesan saat notifikasi menunjuk DO yang sudah
   // tidak ada, beserta tombol hapus notifikasi basi itu.
@@ -429,8 +431,8 @@ export default function NotificationsPage() {
 
       {/* Modal konfirmasi "Hapus yang Dibaca" (batch 6 item 193) */}
       {showClearReadConfirm && (
-        <div className="modal-overlay">
-          <div className="modal-container max-w-md animate-modal-slide-up">
+        <div className="modal-overlay" onClick={() => setShowClearReadConfirm(false)}>
+          <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container max-w-md animate-modal-slide-up">
             <div className="modal-header bg-[#7F1D1D]">
               <h2 className="text-xl font-bold text-white flex items-center gap-2">
                 <Trash2 className="w-5 h-5" />

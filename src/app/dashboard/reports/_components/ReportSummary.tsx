@@ -33,7 +33,7 @@ export default function ReportSummary({ title, items }: ReportSummaryProps) {
   return (
     <div className="mb-6">
       {title && <ReportSectionTitle>{title}</ReportSectionTitle>}
-      <div className="border-y-2 border-white/40 print:border-[#111111]">
+      <div className="border-y-2 border-white/40 print:border-[#111111] overflow-x-auto">
         <table className="w-full text-sm">
           <tbody>
             {items.map((item) => (

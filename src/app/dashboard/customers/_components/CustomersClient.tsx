@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { CustomerType } from "@prisma/client";
 import { CustomerStats } from "./CustomerStats";
@@ -46,6 +47,7 @@ export function CustomersClient({
     inactiveCustomers,
     totalDebts,
 }: CustomersClientProps) {
+    const router = useRouter();
     const { toast, showToast, hideToast } = useToast();
     // Modal states
     const [formModalOpen, setFormModalOpen] = useState(false);
@@ -59,13 +61,11 @@ export function CustomersClient({
     // Calculate total pages
     const totalPages = Math.ceil(initialTotal / initialLimit);
 
-    // Handle success
+    // Handle success — B-006: router.refresh() tanpa full reload,
+    // toast tetap tampil karena komponen klien tidak di-remount.
     const handleSuccess = (message: string) => {
-       showToast(message, "success"); 
-        setTimeout(() => {
-            const currentParams = new URLSearchParams(window.location.search);
-            window.location.href = `/dashboard/customers?${currentParams.toString()}&t=${Date.now()}`;
-        }, 1500);
+       showToast(message, "success");
+        router.refresh();
     };
 
     // Handle error
@@ -73,9 +73,11 @@ export function CustomersClient({
         showToast(message, "error"); 
     };
 
-    // Handle page change
+    // Handle page change — B-006: tanpa full reload.
     const handlePageChange = (page: number) => {
-        window.location.href = `/dashboard/customers?page=${page}`;
+        const params = new URLSearchParams(window.location.search);
+        params.set("page", page.toString());
+        router.replace(`/dashboard/customers?${params.toString()}`, { scroll: false });
     };
 
     // Handle refresh with filters
@@ -94,7 +96,7 @@ export function CustomersClient({
             params.set("status", filters.statusFilter.toString());
         }
 
-        window.location.href = `/dashboard/customers?${params.toString()}`;
+        router.replace(`/dashboard/customers?${params.toString()}`, { scroll: false });
     };
 
     // Handle view customer
@@ -116,14 +118,21 @@ export function CustomersClient({
         setDeleteDialogOpen(true);
     };
 
+    // C-014: sebelumnya confirm() native — kini dua langkah
+    // (klik pertama mengunci 3 detik, klik kedua baru mengubah status).
+    const [confirmingToggleId, setConfirmingToggleId] = useState<string | null>(null);
+
     // Handle toggle status
     const handleToggleStatus = async (customer: Customer) => {
-        const confirmed = confirm(
-            `Apakah Anda yakin ingin ${customer.isActive ? "menonaktifkan" : "mengaktifkan"
-            } customer "${customer.name}"?`
-        );
-
-        if (!confirmed) return;
+        if (confirmingToggleId !== customer.id) {
+            setConfirmingToggleId(customer.id);
+            setTimeout(
+                () => setConfirmingToggleId((v) => (v === customer.id ? null : v)),
+                3000
+            );
+            return;
+        }
+        setConfirmingToggleId(null);
         showToast(
             `${customer.isActive ? "Menonaktifkan" : "Mengaktifkan"} customer...`,
             "info"
@@ -145,7 +154,7 @@ export function CustomersClient({
     };
 
     return (
-        <div className="min-h-screen p-6"> {/* ✅ Fixed: removed p-6 */}
+        <div className="space-y-6">
             {/* Header */}
             <div className="flex items-center justify-between mb-2">
                 <div>
@@ -178,6 +187,7 @@ export function CustomersClient({
                 onEdit={handleEdit}
                 onDelete={handleDelete}
                 onToggleStatus={handleToggleStatus}
+                confirmingToggleId={confirmingToggleId}
                 onRefresh={handleRefresh}
             />
 

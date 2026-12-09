@@ -66,8 +66,19 @@ export default async function DashboardPage() {
   // Perubahan utang (dipakai kartu Utang Customer; null = bulan lalu Rp0).
   const debtChange = stats?.debt?.change;
   return (
-    <div className="min-h-screen p-6">
+    <div>
       <div className="max-w-7xl mx-auto space-y-6">
+        {/* A-029: sebelumnya gagal muat diam-diam menampilkan angka 0. */}
+        {!stats && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col sm:flex-row items-center gap-3" role="alert">
+            <p className="flex-1 text-sm text-amber-200">
+              Gagal memuat ringkasan dashboard — angka di bawah mungkin 0 dan belum tentu benar.
+            </p>
+            <a href="/dashboard" className="btn-primary min-h-[44px] whitespace-nowrap inline-flex items-center">
+              Muat ulang
+            </a>
+          </div>
+        )}
         {/* Header */}
         <div className="glass-card p-6 animate-slide-up">
           <div className="flex items-start justify-between">

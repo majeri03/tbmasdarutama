@@ -88,7 +88,15 @@ export default function InventoryReportPage() {
             onPrint={reportData ? handlePrint : undefined}
             isLoading={isLoading}
         >
-            {reportData ? (
+            {/* A-027: error generate baru sebelumnya tidak tampil bila data
+          lama masih ada (error hanya dirender di cabang kosong) — kini
+          muncul peringatan bahwa data di bawah adalah hasil sebelumnya. */}
+      {error && reportData && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200" role="alert">
+          {error} — menampilkan data laporan sebelumnya.
+        </div>
+      )}
+      {reportData ? (
                 <>
                     <div className="mb-4 flex gap-3 justify-end print:hidden">
                         <button onClick={handleGenerateReport} className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-semibold text-stone-100 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50">

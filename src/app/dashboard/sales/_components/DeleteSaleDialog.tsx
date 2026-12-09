@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { deleteSale } from "@/lib/actions/sale.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface DeleteSaleDialogProps {
   sale: {
@@ -26,6 +27,9 @@ export function DeleteSaleDialog({ sale, onSuccess }: DeleteSaleDialogProps) {
     setError("");
     setSuccess("");
   };
+
+  // Hook harus setelah handleClose (const arrow function — TDZ bila dipakai sebelumnya).
+  const modalRef = useModalChrome(handleClose, isOpen);
 
   const handleDelete = async () => {
     if (sale.status === "CANCELLED") {
@@ -71,6 +75,7 @@ export function DeleteSaleDialog({ sale, onSuccess }: DeleteSaleDialogProps) {
       <button
         onClick={() => setIsOpen(true)}
         className="btn-icon-danger"
+        aria-label="Batalkan Penjualan (Tutup Buku)"
         title="Batalkan Penjualan (Tutup Buku)"
         disabled={sale.status === "CANCELLED" || sale.status === "RETURN"}
       >
@@ -78,8 +83,8 @@ export function DeleteSaleDialog({ sale, onSuccess }: DeleteSaleDialogProps) {
       </button>
 
       {isOpen && (
-        <div className="modal-overlay">
-          <div className="modal-container max-w-md animate-modal-slide-up">
+        <div className="modal-overlay" onClick={handleClose}>
+          <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container max-w-md animate-modal-slide-up">
             <div className="modal-header bg-red-600">
               <h2 className="text-xl font-bold text-white flex items-center gap-2">
                 <Trash2 className="w-5 h-5" />
@@ -130,7 +135,7 @@ export function DeleteSaleDialog({ sale, onSuccess }: DeleteSaleDialogProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan password akun Anda"
-                  className="w-full px-3 py-2 border border-white/15 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-[#E5484D] focus:border-red-500 text-sm"
+                  className="w-full px-3 py-2 border border-white/15 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-[#E5484D] focus:border-red-500 text-base"
                   required
                 />
               </div>

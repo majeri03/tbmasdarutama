@@ -32,7 +32,7 @@ export default function FinancialReportContent({ data, dateFrom, dateTo }: Finan
   const period = `${formatDateWita(dateFrom)} - ${formatDateWita(dateTo)}`;
 
   return (
-    <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-stone-100 print:text-[#111111]">
+    <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-[#111111]">
       <ReportHeader
         title="Laporan Keuangan"
         period={period}
@@ -80,7 +80,7 @@ export default function FinancialReportContent({ data, dateFrom, dateTo }: Finan
       />
 
       {/* Summary Table */}
-      <div className="mt-8 border-t-2 border-white/40 print:border-[#111111] pt-6">
+      <div className="mt-8 border-t-2 border-white/40 print:border-[#111111] pt-6 overflow-x-auto">
         <ReportSectionTitle>Ringkasan Keuangan</ReportSectionTitle>
         <table className="w-full">
           <tbody className="text-base">

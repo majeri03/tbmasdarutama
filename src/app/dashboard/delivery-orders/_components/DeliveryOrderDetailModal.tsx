@@ -8,11 +8,13 @@ import { printDeliveryOrder } from "@/lib/utils/delivery-order-generator";
 import { format } from "date-fns";
 import { id } from "date-fns/locale";
 import { DeliveryOrderData } from "@/types/delivery-order";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface DeliveryOrderDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   deliveryOrderId: string | null;
+  notify?: (message: string, type: "success" | "error" | "info") => void;
 }
 
 interface DeliveryOrderDetail {
@@ -70,9 +72,12 @@ export function DeliveryOrderDetailModal({
   isOpen,
   onClose,
   deliveryOrderId,
+  notify,
 }: DeliveryOrderDetailModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [deliveryOrder, setDeliveryOrder] = useState<DeliveryOrderDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -80,13 +85,17 @@ export function DeliveryOrderDetailModal({
       if (!deliveryOrderId) return;
 
       setIsLoading(true);
+      setLoadError(null);
       try {
         const result = await getDeliveryOrderById(deliveryOrderId);
         if (result.success && result.data) {
           setDeliveryOrder(result.data as DeliveryOrderDetail);
+        } else {
+          setLoadError(result.error || "Surat jalan tidak ditemukan");
         }
       } catch (error) {
         console.error("Error loading delivery order:", error);
+        setLoadError("Gagal memuat surat jalan. Periksa koneksi lalu coba lagi.");
       } finally {
         setIsLoading(false);
       }
@@ -99,17 +108,19 @@ export function DeliveryOrderDetailModal({
 
   const handlePrint = () => {
     if (deliveryOrder) {
-      printDeliveryOrder(deliveryOrder as unknown as DeliveryOrderData);
+      printDeliveryOrder(deliveryOrder as unknown as DeliveryOrderData).then((ok) => {
+        if (!ok) notify?.("Gagal mencetak surat jalan.", "error");
+      });
     }
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-4xl max-h-[90vh] overflow-y-auto">
         {/* Header */}
-        <div className="sticky top-0 bg-[#1C1917] border-b border-white/10 px-6 py-4 flex items-center justify-between">
+        <div className="sticky top-0 z-10 bg-[#1C1917] border-b border-white/10 px-6 py-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold tracking-tight text-stone-100">Detail Surat Jalan</h2>
           <div className="flex items-center gap-2">
             {deliveryOrder && (
@@ -383,6 +394,29 @@ export function DeliveryOrderDetailModal({
             <div className="text-center text-sm text-stone-400">
               Dibuat oleh: <span className="font-semibold">{deliveryOrder.createdBy.name}</span>
             </div>
+          </div>
+        ) : loadError ? (
+          <div className="p-12 text-center">
+            <p className="text-stone-200 font-medium">{loadError}</p>
+            <button
+              onClick={() => {
+                setIsLoading(true);
+                setLoadError(null);
+                getDeliveryOrderById(deliveryOrderId!)
+                  .then((result) => {
+                    if (result.success && result.data) {
+                      setDeliveryOrder(result.data as DeliveryOrderDetail);
+                    } else {
+                      setLoadError(result.error || "Surat jalan tidak ditemukan");
+                    }
+                  })
+                  .catch(() => setLoadError("Gagal memuat surat jalan. Periksa koneksi lalu coba lagi."))
+                  .finally(() => setIsLoading(false));
+              }}
+              className="btn-primary mt-4 min-h-[44px]"
+            >
+              Coba lagi
+            </button>
           </div>
         ) : (
           <div className="p-12 text-center">

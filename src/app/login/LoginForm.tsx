@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { Store, Mail, Lock, Loader2 } from "lucide-react";
+import { Store, Mail, Lock, Loader2, Eye, EyeOff } from "lucide-react";
 import Link from "next/link"; // ✅ ADD THIS IMPORT
 import { useToast, Toast } from "@/components/ui/toast";
 import Image from "next/image";
@@ -12,6 +12,7 @@ export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   // FIX (24 Nov 2026, OTP): true kalau login gagal karena akun belum
   // terverifikasi — tampilkan tombol ke /verify-email (lihat bawah).
@@ -88,7 +89,7 @@ export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative bg-[#141210]">
+    <div className="min-h-app-screen flex items-center justify-center p-4 relative bg-[#141210]">
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={hideToast} />
       )}
@@ -123,7 +124,7 @@ export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Email Field */}
           <div>
-            <label className="label">Email Address</label>
+            <label className="label">Alamat Email</label>
             <div className="relative">
               <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-500" />
               <input
@@ -131,7 +132,8 @@ export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="glass-input pl-10"
-                placeholder="admin"
+                placeholder="email@contoh.com"
+                autoComplete="email"
                 required
                 disabled={loading}
               />
@@ -144,14 +146,23 @@ export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-500" />
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="glass-input pl-10"
+                className="glass-input pl-10 pr-11"
                 placeholder="••••••••"
+                autoComplete="current-password"
                 required
                 disabled={loading}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? "Sembunyikan password" : "Tampilkan password"}
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] p-2.5 text-stone-400 hover:text-stone-200 flex items-center justify-center"
+              >
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
             </div>
           </div>
 

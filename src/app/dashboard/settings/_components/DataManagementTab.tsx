@@ -21,6 +21,7 @@ import {
   hapusSemuaTransaksiPenjualan,
   tutupBukuTahunan,
 } from "@/lib/actions/data-management.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 type ModalType = "hapus-transaksi" | "tutup-buku" | null;
 type Step = "warning" | "confirm" | "password" | "done";
@@ -44,6 +45,7 @@ export default function DataManagementTab() {
   const [stats, setStats] = useState<DataStats | null>(null);
   const [loadingStats, setLoadingStats] = useState(true);
   const [activeModal, setActiveModal] = useState<ModalType>(null);
+  const modalRef = useModalChrome(() => setActiveModal(null), activeModal !== null);
   const [step, setStep] = useState<Step>("warning");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -278,8 +280,8 @@ export default function DataManagementTab() {
           MODAL KONFIRMASI
       ══════════════════════════════════════════════════ */}
       {activeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-[#1C1917] border border-white/10 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setActiveModal(null)}>
+          <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="bg-[#1C1917] border border-white/10 rounded-2xl shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto">
 
             {/* Modal Header */}
             <div className={`px-6 py-4 ${activeModal === "tutup-buku" ? "bg-red-600" : "bg-orange-500"}`}>

@@ -1,16 +1,13 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  // viewport-fit=cover: supaya env(safe-area-inset-*) terisi di HP
+  // ber-notch / navigasi gestur (bar bawah POS dsb. tidak tertutup).
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   title: "TB MASDAR UTAMA",
@@ -36,12 +33,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <head>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-      </head>
+    <html lang="id">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#141210] text-stone-100`}
+        className={`antialiased bg-[#141210] text-stone-100`}
       >
         {children}
         

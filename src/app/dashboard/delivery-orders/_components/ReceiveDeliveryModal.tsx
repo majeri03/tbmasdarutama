@@ -8,6 +8,7 @@ import { updateDeliveryStatus } from "@/lib/actions/delivery-order.actions";
 import { useToast } from "@/components/ui/toast";
 import { format } from "date-fns";
 import { id } from "date-fns/locale";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface ReceiveDeliveryModalProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ export function ReceiveDeliveryModal({
   deliveryOrder,
   notify: notifyProp,
 }: ReceiveDeliveryModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<DeliveryStatus>("IN_TRANSIT");
   const [receivedBy, setReceivedBy] = useState("");
@@ -190,8 +192,8 @@ export function ReceiveDeliveryModal({
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-2xl max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-[#1C1917] border-b border-white/10 px-6 py-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold tracking-tight text-stone-100">Update Status Pengiriman</h2>
@@ -331,7 +333,8 @@ export function ReceiveDeliveryModal({
                     <button
                       type="button"
                       onClick={() => setProofImage("")}
-                      className="p-2 text-red-300 hover:bg-red-500/15 rounded-xl transition-colors"
+                      aria-label="Hapus foto bukti"
+                      className="min-w-[44px] min-h-[44px] p-2.5 text-red-300 hover:bg-red-500/15 rounded-xl transition-colors flex items-center justify-center"
                       title="Hapus foto"
                     >
                       <Trash2 className="w-5 h-5" />
@@ -339,6 +342,15 @@ export function ReceiveDeliveryModal({
                   </div>
                 ) : (
                   <div
+role="button"
+                    tabIndex={0}
+                    aria-label="Unggah foto bukti pengiriman"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
                     onClick={() => fileInputRef.current?.click()}
                     className="border-2 border-dashed border-white/15 hover:border-[#E5484D] hover:bg-[#E5484D]/10 rounded-xl p-5 text-center cursor-pointer transition-colors"
                   >

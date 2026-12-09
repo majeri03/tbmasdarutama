@@ -140,8 +140,9 @@ export function ProductsClient({
     }
     if (params.lowStock) searchParams.set("lowStock", "true");
 
-    // Reload page with new params (Next.js will handle caching)
-    window.location.href = `/dashboard/products?${searchParams.toString()}`;
+    // Ganti URL tanpa full reload: server component di-fetch ulang,
+    // input pencarian tetap fokus & keyboard HP tidak menutup (B-001).
+    router.replace(`/dashboard/products?${searchParams.toString()}`, { scroll: false });
   };
 
   // Handle create

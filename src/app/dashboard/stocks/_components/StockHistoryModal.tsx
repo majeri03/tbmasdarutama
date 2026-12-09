@@ -2,6 +2,7 @@
 
 import { X, Calendar, Package, TrendingUp, TrendingDown, Edit } from "lucide-react";
 import { MovementType } from "@prisma/client";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface StockMovement {
   id: string;
@@ -26,6 +27,7 @@ export function StockHistoryModal({
   movement,
   productName,
 }: StockHistoryModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   if (!isOpen || !movement) return null;
 
   const getMovementTypeInfo = (type: MovementType) => {
@@ -88,7 +90,7 @@ export function StockHistoryModal({
   return (
     <div className="modal-overlay" onClick={onClose}>
       {/* Modal */}
-      <div
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true"
         className="modal-container relative max-w-2xl w-full"
         onClick={(e) => e.stopPropagation()}
       >

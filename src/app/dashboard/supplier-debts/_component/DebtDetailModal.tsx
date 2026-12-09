@@ -8,6 +8,7 @@ import { DebtStatusBadge } from "../../customer-debts/_components/DebtStatusBadg
 import { formatCurrency } from "@/lib/utils/pos-helpers";
 import { format } from "date-fns";
 import { id } from "date-fns/locale";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface DebtDetailModalProps {
   isOpen: boolean;
@@ -58,6 +59,7 @@ export function DebtDetailModal({
   onClose,
   debtId,
 }: DebtDetailModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [debt, setDebt] = useState<DebtDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -94,8 +96,8 @@ export function DebtDetailModal({
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-4xl max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-[#1C1917] border-b border-white/10 px-6 py-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold tracking-tight text-stone-100">Detail Utang Supplier</h2>

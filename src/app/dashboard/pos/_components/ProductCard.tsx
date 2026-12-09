@@ -29,7 +29,16 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
     return (
         <div
             className="glass-card group hover:shadow-lg transition-all duration-300 cursor-pointer"
+            role="button"
+            tabIndex={0}
+            aria-label={`Tambah ${product.name} ke keranjang`}
             onClick={() => onAddToCart(product)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onAddToCart(product);
+              }
+            }}
         >
             {/* Product Image */}
             <div className="relative h-24 md:h-40 bg-white/[0.06] rounded-t-lg overflow-hidden">
@@ -81,7 +90,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
                             onAddToCart(product);
                         }}
                         disabled={product.currentStock <= 0}
-                        className="w-full py-2 md:py-2.5 bg-[#7F1D1D] text-white rounded-lg hover:bg-[#991B1B] disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1 md:gap-2"
+                        className="w-full min-h-[44px] py-2.5 bg-[#7F1D1D] text-white rounded-lg hover:bg-[#991B1B] disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1 md:gap-2"
                     >
                         <ShoppingCart className="w-4 h-4 md:w-5 md:h-5" />
                         <span className="hidden md:inline text-sm md:text-base">Tambah</span>

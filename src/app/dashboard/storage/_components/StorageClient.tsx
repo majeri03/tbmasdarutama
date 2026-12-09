@@ -20,6 +20,7 @@ import {
   listR2Files,
   runBackfill,
 } from "@/lib/actions/storage.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 function formatBytes(bytes: number): string {
   if (!bytes) return "0 KB";
@@ -66,6 +67,7 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
   const [reconcileText, setReconcileText] = useState("");
   const [reconcileResult, setReconcileResult] = useState<any>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const modalRef = useModalChrome(() => setConfirmDeleteKey(null), confirmDeleteKey !== null);
   const [searchText, setSearchText] = useState(filters.search);
 
   const showNotice = (type: "success" | "error", text: string) => {
@@ -196,6 +198,7 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
           onClick={handleBackfill}
           disabled={busy === "backfill"}
           className="btn-secondary inline-flex items-center gap-2"
+          aria-label="Isi tabel pelacakan dari file-file lama (foto DO, bukti transfer, gambar produk, hero, logo)"
           title="Isi tabel pelacakan dari file-file lama (foto DO, bukti transfer, gambar produk, hero, logo)"
         >
           {busy === "backfill" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
@@ -321,7 +324,7 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
           onChange={(e) => setReconcileText(e.target.value)}
           rows={4}
           placeholder={"proofs_delivery/1699999999-abc.jpg\nproducts/1699999999-def.jpg"}
-          className="w-full p-3 border border-white/20 bg-white/[0.06] text-stone-100 placeholder:text-stone-500 rounded-lg font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
+          className="w-full p-3 border border-white/20 bg-white/[0.06] text-stone-100 placeholder:text-stone-500 rounded-lg font-mono text-base focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
         />
         <div>
           <button
@@ -390,7 +393,7 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
                 if (searchText !== filters.search) applyFilters({ search: searchText, page: 1 });
               }}
               placeholder="Cari key / ID pemilik... (Enter untuk mencari)"
-              className="w-full pl-9 pr-3 py-2 border border-white/20 bg-white/[0.06] text-stone-100 placeholder:text-stone-500 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
+              className="w-full pl-9 pr-3 py-2 border border-white/20 bg-white/[0.06] text-stone-100 placeholder:text-stone-500 rounded-lg text-base focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
             />
           </div>
         </div>
@@ -456,6 +459,7 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
                           onClick={() => setConfirmDeleteKey(f.r2Key)}
                           disabled={busy === `del-${f.r2Key}`}
                           className="btn-icon-danger"
+                          aria-label="Hapus file dari R2"
                           title="Hapus file dari R2"
                         >
                           {busy === `del-${f.r2Key}` ? (
@@ -500,8 +504,8 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
 
       {/* Modal konfirmasi hapus */}
       {confirmDeleteKey && (
-        <div className="modal-overlay">
-          <div className="modal-container max-w-md">
+        <div className="modal-overlay" onClick={() => setConfirmDeleteKey(null)}>
+          <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container max-w-md">
             <div className="modal-header">
               <h3 className="text-lg font-semibold text-stone-200">Hapus File</h3>
               <button onClick={() => setConfirmDeleteKey(null)} className="text-stone-400 hover:text-stone-300">

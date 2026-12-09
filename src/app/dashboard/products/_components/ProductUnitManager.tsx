@@ -218,6 +218,7 @@ const displaySellPrice = autoCalculate && primaryUnit && !formData.isPrimary
                         type="button"
                         onClick={() => handleSetPrimary(index)}
                         className="p-2 rounded-lg hover:bg-green-500/15 transition-colors"
+                        aria-label="Jadikan satuan utama"
                         title="Jadikan satuan utama"
                       >
                         <CheckCircle className="w-4 h-4 text-green-400" />
@@ -227,6 +228,7 @@ const displaySellPrice = autoCalculate && primaryUnit && !formData.isPrimary
                       type="button"
                       onClick={() => handleEdit(index)}
                       className="p-2 rounded-lg hover:bg-white/10 transition-colors"
+                      aria-label="Edit"
                       title="Edit"
                     >
                       <Edit2 className="w-4 h-4 text-stone-400" />
@@ -236,6 +238,7 @@ const displaySellPrice = autoCalculate && primaryUnit && !formData.isPrimary
                         type="button"
                         onClick={() => handleDelete(index)}
                         className="p-2 rounded-lg hover:bg-red-500/10 transition-colors"
+                        aria-label="Hapus"
                         title="Hapus"
                       >
                         <Trash2 className="w-4 h-4 text-red-300" />
@@ -284,7 +287,7 @@ const displaySellPrice = autoCalculate && primaryUnit && !formData.isPrimary
               Nilai Konversi <span className="text-[#E5484D]">*</span>
             </label>
             <input
-              type="number"
+              type="number" inputMode="numeric"
               min="1"
               value={formData.conversionValue}
               onChange={(e) =>
@@ -332,7 +335,7 @@ const displaySellPrice = autoCalculate && primaryUnit && !formData.isPrimary
                 Harga Beli <span className="text-[#E5484D]">*</span>
               </label>
               <input
-                type="number"
+                type="number" inputMode="numeric"
                 min="0"
                 value={displayBuyPrice}
                 onChange={(e) =>
@@ -352,7 +355,7 @@ const displaySellPrice = autoCalculate && primaryUnit && !formData.isPrimary
                 Harga Jual <span className="text-[#E5484D]">*</span>
               </label>
               <input
-                type="number"
+                type="number" inputMode="numeric"
                 min="0"
                 value={displaySellPrice}
                 onChange={(e) =>

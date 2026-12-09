@@ -9,7 +9,8 @@ import { PaymentMethodBadge } from "./PaymentMethodBadge";
 import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { SaleStatus, PaymentMethod } from "@prisma/client";
-import { StoreSetting } from "@/types/settings"; // Pastikan tipe ini ada
+import { StoreSetting } from "@/types/settings";
+import { useModalChrome } from "@/components/ui/useModalChrome"; // Pastikan tipe ini ada
 
 
 interface SaleItem {
@@ -71,6 +72,7 @@ interface SaleViewModalProps {
 
 export function SaleViewModal({ saleId }: SaleViewModalProps) {
     const [isOpen, setIsOpen] = useState(false);
+    const modalRef = useModalChrome(() => setIsOpen(false), isOpen);
     const [loading, setLoading] = useState(false);
     const [sale, setSale] = useState<SaleDetail | null>(null);
     const [, setStoreSetting] = useState<StoreSetting | null>(null); // State untuk setting toko
@@ -116,14 +118,15 @@ export function SaleViewModal({ saleId }: SaleViewModalProps) {
             <button
                 onClick={() => setIsOpen(true)}
                 className="btn-icon-info"
+                aria-label="Lihat Detail"
                 title="Lihat Detail"
             >
                 <Eye className="w-4 h-4" />
             </button>
 
             {isOpen && (
-                <div className="modal-overlay">
-                    <div className="modal-container max-w-4xl animate-modal-slide-up">
+                <div className="modal-overlay" onClick={() => setIsOpen(false)}>
+                    <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container max-w-4xl animate-modal-slide-up">
                         <div className="modal-header bg-red-900">
                             <h2 className="text-xl font-bold text-white flex items-center gap-2">
                                 <Eye className="w-5 h-5" />
@@ -315,7 +318,7 @@ export function SaleViewModal({ saleId }: SaleViewModalProps) {
                             </div>
                         ) : null}
 
-                        <div className="modal-footer" style={{ position: 'sticky', bottom: 0, backgroundColor: 'white', zIndex: 10 }}>
+                        <div className="modal-footer" style={{ position: 'sticky', bottom: 0, zIndex: 10 }}>
                             <button
                                 onClick={() => setIsOpen(false)}
                                 className="btn-secondary"

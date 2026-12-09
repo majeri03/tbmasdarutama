@@ -5,6 +5,7 @@ import { AlertTriangle, Loader2 } from "lucide-react";
 import { deleteUser } from "@/lib/actions/user.actions";
 // 1. IMPORT TOAST COMPONENT DAN HOOK
 import { useToast, Toast } from "@/components/ui/toast";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface Props {
   isOpen: boolean;
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function DeleteUserDialog({ isOpen, onClose, user }: Props) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
   
   // 2. AMBIL 'toast' (STATE) DAN 'showToast' (FUNGSI)
@@ -53,8 +55,8 @@ export function DeleteUserDialog({ isOpen, onClose, user }: Props) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 animate-in fade-in zoom-in duration-200 relative">
+    <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="bg-white rounded-xl shadow-2xl max-w-sm w-full p-6 animate-in fade-in zoom-in duration-200 relative">
         {/* 4. RENDER KOMPONEN TOAST DI SINI AGAR MUNCUL */}
         {toast && (
             <Toast 

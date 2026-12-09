@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Trash2, X, AlertTriangle, Loader2 } from "lucide-react";
 import { deleteSupplier } from "@/lib/actions/supplier.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface DeleteSupplierDialogProps {
   supplier: {
@@ -21,6 +22,7 @@ export function DeleteSupplierDialog({
   onSuccess,
   onError,
 }: DeleteSupplierDialogProps) {
+  const modalRef = useModalChrome(onClose);
   const [loading, setLoading] = useState(false);
 
   const handleDelete = async () => {
@@ -43,8 +45,8 @@ export function DeleteSupplierDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/20 backdrop-blur-sm animate-fade-in">
-      <div className="glass-card p-6 w-full max-w-md animate-slide-up">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/20 backdrop-blur-sm animate-fade-in" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="glass-card p-6 w-full max-w-md animate-slide-up">
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-center gap-3">
             <div
@@ -57,8 +59,8 @@ export function DeleteSupplierDialog({
               <AlertTriangle className="w-6 h-6 text-red-600" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-gray-900">Konfirmasi Hapus</h3>
-              <p className="text-sm text-gray-600 mt-0.5">
+              <h3 className="text-lg font-bold text-stone-100">Konfirmasi Hapus</h3>
+              <p className="text-sm text-stone-400 mt-0.5">
                 Tindakan ini tidak dapat dibatalkan
               </p>
             </div>
@@ -66,7 +68,8 @@ export function DeleteSupplierDialog({
           <button
             onClick={onClose}
             disabled={loading}
-            className="text-gray-500 hover:text-gray-700 transition-colors disabled:opacity-50"
+            aria-label="Tutup"
+            className="text-stone-400 hover:text-stone-200 transition-colors disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { X, Save, Loader2, Package } from "lucide-react";
 import { createUnit, UnitFormData, updateUnit } from "@/lib/actions/unit.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface UnitFormModalProps {
   unit?: {
@@ -22,6 +23,7 @@ export function UnitFormModal({
   onSuccess,
   onError,
 }: UnitFormModalProps) {
+  const modalRef = useModalChrome(onClose);
   const [loading, setLoading] = useState(false);
   const isEdit = !!unit;
 
@@ -75,8 +77,8 @@ export function UnitFormModal({
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container p-6 w-full max-w-lg animate-slide-up">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container p-6 w-full max-w-lg animate-slide-up">
         {/* Header */}
         <div className="flex items-start justify-between mb-6">
           <div className="flex items-center gap-3">

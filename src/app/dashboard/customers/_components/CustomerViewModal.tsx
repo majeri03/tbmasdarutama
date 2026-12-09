@@ -10,6 +10,7 @@ import { getAllCustomerDebts } from "@/lib/actions/customer-debt.actions";
 // di HEAD ini — disediakan paket PKG-A di src/lib/actions/customer.actions.ts
 // dengan kontrak adjustCustomerPoints(customerId: string, delta: number).
 import { adjustCustomerPoints } from "@/lib/actions/customer.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface Customer {
   id: string;
@@ -62,6 +63,7 @@ export function CustomerViewModal({
   isOpen,
   onClose,
 }: CustomerViewModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const isUmum = customer?.type === CustomerType.UMUM;
@@ -254,8 +256,8 @@ export function CustomerViewModal({
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-3xl max-h-[90vh] overflow-y-auto animate-slide-up">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-3xl max-h-[90vh] overflow-y-auto animate-slide-up">
         {/* Header */}
         <div className="sticky top-0 bg-[#1C1917]/85 backdrop-blur-sm border-b border-white/10 p-6 flex items-center justify-between z-10">
           <div className="flex items-center gap-4">
@@ -456,12 +458,12 @@ export function CustomerViewModal({
                   </p>
                   <div className="flex items-center gap-2">
                     <input
-                      type="number"
+                      type="number" inputMode="numeric"
                       min={1}
                       value={pointsInput}
                       onChange={(e) => setPointsInput(e.target.value)}
                       placeholder="Jumlah poin"
-                      className="w-32 px-3 py-2 border border-white/10 rounded-xl text-sm text-stone-100 bg-white/[0.08] placeholder:text-stone-500 [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
+                      className="w-32 px-3 py-2 border border-white/10 rounded-xl text-base text-stone-100 bg-white/[0.08] placeholder:text-stone-500 [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
                     />
                     <button
                       onClick={() => handleAdjustPoints(1)}

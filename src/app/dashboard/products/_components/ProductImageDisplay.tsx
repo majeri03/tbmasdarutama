@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import { X, Image as ImageIcon, ZoomIn } from "lucide-react";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface ProductImage {
   id: string;
@@ -22,6 +24,7 @@ export function ProductImageDisplay({
   variant = "thumbnail",
 }: ProductImageDisplayProps) {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const modalRef = useModalChrome(() => setSelectedImage(null), selectedImage !== null);
 
   if (!images || images.length === 0) {
     return (
@@ -36,9 +39,51 @@ export function ProductImageDisplay({
 
   const primaryImage = images.find((img) => img.isPrimary) || images[0];
 
+  // B-002: lightbox dirender via portal ke document.body supaya lolos
+  // dari ancestor ber-backdrop-filter (.glass-card / .modal-container)
+  // yang selama ini menjebak `fixed inset-0` di dalam kartu/modal.
+  const lightbox = selectedImage
+    ? createPortal(
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 animate-fade-in"
+          onClick={() => setSelectedImage(null)}
+        >
+          <button
+            onClick={() => setSelectedImage(null)}
+            aria-label="Tutup gambar"
+            className="absolute top-4 right-4 min-w-[44px] min-h-[44px] p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors flex items-center justify-center"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="relative max-w-4xl max-h-[90vh] w-full h-full">
+            <Image
+              src={selectedImage}
+              alt={productName}
+              fill
+              className="object-contain"
+              sizes="(max-width: 768px) 100vw, 80vw"
+            />
+          </div>
+        </div>,
+        document.body
+      )
+    : null;
+
   if (variant === "thumbnail") {
     return (
-      <div className="relative w-20 h-20 rounded-lg overflow-hidden bg-white/10 group cursor-pointer">
+      <>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label={`Lihat gambar ${productName}`}
+        onClick={() => setSelectedImage(primaryImage.imageUrl)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setSelectedImage(primaryImage.imageUrl);
+          }
+        }}
+        className="relative w-20 h-20 rounded-lg overflow-hidden bg-white/10 group cursor-pointer">
         <Image
           src={primaryImage.imageUrl}
           alt={productName}
@@ -55,6 +100,8 @@ export function ProductImageDisplay({
           </div>
         )}
       </div>
+      {lightbox}
+      </>
     );
   }
 
@@ -109,29 +156,8 @@ export function ProductImageDisplay({
         )}
       </div>
 
-      {/* Lightbox */}
-      {selectedImage && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 animate-fade-in"
-          onClick={() => setSelectedImage(null)}
-        >
-          <button
-            onClick={() => setSelectedImage(null)}
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors"
-          >
-            <X className="w-6 h-6" />
-          </button>
-          <div className="relative max-w-4xl max-h-[90vh] w-full h-full">
-            <Image
-              src={selectedImage}
-              alt={productName}
-              fill
-              className="object-contain"
-              sizes="(max-width: 768px) 100vw, 80vw"
-            />
-          </div>
-        </div>
-      )}
+      {/* Lightbox (portal ke body — B-002) */}
+      {lightbox}
     </>
   );
 }

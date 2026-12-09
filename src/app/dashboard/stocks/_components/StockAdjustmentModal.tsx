@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { X, Package, AlertCircle, Loader2 } from "lucide-react";
 import { MovementType } from "@prisma/client";
 import { createStockAdjustment } from "@/lib/actions/stock.actions";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface Product {
   id: string;
@@ -27,6 +28,7 @@ export function StockAdjustmentModal({
   onError,
   products,
 }: StockAdjustmentModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [type, setType] = useState<MovementType>(MovementType.IN);
   const [quantity, setQuantity] = useState<string>("");
@@ -140,7 +142,7 @@ export function StockAdjustmentModal({
   return (
     <div className="modal-overlay" onClick={onClose}>
       {/* Modal */}
-      <div
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true"
         className="modal-container relative max-w-2xl w-full max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
@@ -185,7 +187,7 @@ export function StockAdjustmentModal({
               />
 
               {/* Product List */}
-              <div className="max-h-48 overflow-y-auto border border-white/10 rounded-xl divide-y">
+              <div className="max-h-48 overflow-y-auto overscroll-contain border border-white/10 rounded-xl divide-y">
                 {filteredProducts.length === 0 ? (
                   <div className="p-4 text-center text-sm text-stone-400">
                     Tidak ada produk ditemukan
@@ -273,7 +275,7 @@ export function StockAdjustmentModal({
                     <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="number"
+                    type="number" inputMode="numeric"
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
                     placeholder={

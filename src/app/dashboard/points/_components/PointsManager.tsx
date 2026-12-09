@@ -70,6 +70,8 @@ export default function PointsManager() {
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [adjustInputs, setAdjustInputs] = useState<Record<string, string>>({});
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
+  // B-018: Kurang poin dua langkah (klik pertama mengunci 3 detik).
+  const [confirmingMinusId, setConfirmingMinusId] = useState<string | null>(null);
   const [adjustMessages, setAdjustMessages] = useState<Record<string, string>>({});
 
   const { toast, showToast, hideToast } = useToast();
@@ -255,7 +257,7 @@ export default function PointsManager() {
               <div className="flex items-center gap-2">
                 <span className="text-sm text-stone-400 font-medium">Rp</span>
                 <input
-                  type="number"
+                  type="number" inputMode="numeric"
                   min={1}
                   step={1}
                   value={pointsRupiahPerPoint}
@@ -423,21 +425,22 @@ export default function PointsManager() {
                             <div className="inline-flex flex-col items-end gap-1">
                               <div className="flex items-center gap-1">
                                 <input
-                                  type="number"
+                                  type="number" inputMode="numeric"
                                   min={1}
                                   step={1}
                                   value={adjustInputs[c.id] || ""}
                                   onChange={(e) =>
                                     setAdjustInputs((v) => ({ ...v, [c.id]: e.target.value }))
                                   }
-                                  className="glass-input w-20 !py-1 text-right"
+                                  className="glass-input w-24 !py-2.5 min-h-[44px] text-right"
                                   placeholder="0"
                                 />
                                 <button
                                   type="button"
                                   disabled={adjustingId === c.id}
                                   onClick={() => handleAdjustPoints(c.id, 1)}
-                                  className={btnAccentSm}
+                                  className={`${btnAccentSm} min-h-[44px] px-3`}
+                                  aria-label="Tambah poin"
                                   title="Tambah poin"
                                 >
                                   <Plus className="w-3 h-3" /> Tambah
@@ -445,11 +448,27 @@ export default function PointsManager() {
                                 <button
                                   type="button"
                                   disabled={adjustingId === c.id}
-                                  onClick={() => handleAdjustPoints(c.id, -1)}
-                                  className="btn-secondary !py-1 !px-2 text-xs inline-flex items-center gap-1"
-                                  title="Kurangi poin"
+                                  onClick={() => {
+                                    if (confirmingMinusId === c.id) {
+                                      setConfirmingMinusId(null);
+                                      handleAdjustPoints(c.id, -1);
+                                    } else {
+                                      setConfirmingMinusId(c.id);
+                                      setTimeout(
+                                        () => setConfirmingMinusId((v) => (v === c.id ? null : v)),
+                                        3000
+                                      );
+                                    }
+                                  }}
+                                  className={`!py-2.5 min-h-[44px] !px-3 text-xs inline-flex items-center gap-1 ${
+                                    confirmingMinusId === c.id
+                                      ? "bg-red-600 text-white rounded-lg"
+                                      : "btn-secondary"
+                                  }`}
+                                  aria-label={confirmingMinusId === c.id ? "Ketuk lagi untuk mengurangi poin" : "Kurangi poin"}
+                                  title={confirmingMinusId === c.id ? "Ketuk lagi untuk mengurangi" : "Kurangi poin"}
                                 >
-                                  <Minus className="w-3 h-3" /> Kurang
+                                  <Minus className="w-3 h-3" /> {confirmingMinusId === c.id ? "Yakin?" : "Kurang"}
                                 </button>
                               </div>
                               {adjustMessages[c.id] && (

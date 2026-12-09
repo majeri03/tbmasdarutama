@@ -7,12 +7,14 @@ import type { SupplierDebtPaymentMethod } from "@/lib/validations/supplier-debt.
 import { addSupplierDebtPayment } from "@/lib/actions/supplier-debt.actions";
 import { useToast } from "@/components/ui/toast";
 import { formatCurrency } from "@/lib/utils/pos-helpers";
+import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
   debt: SupplierDebtData | null;
+  notify?: (message: string, type: "success" | "error" | "info") => void;
 }
 
 export function PaymentModal({
@@ -20,7 +22,9 @@ export function PaymentModal({
   onClose,
   onSuccess,
   debt,
+  notify: notifyProp,
 }: PaymentModalProps) {
+  const modalRef = useModalChrome(onClose, isOpen);
   const [isLoading, setIsLoading] = useState(false);
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] =
@@ -30,6 +34,9 @@ export function PaymentModal({
   );
   const [notes, setNotes] = useState("");
   const { showToast } = useToast();
+  // Pola notify (seperti modal DO): toast milik induk supaya tetap
+  // tampil setelah modal ditutup; fallback ke toast lokal bila dipakai sendiri.
+  const notify = notifyProp ?? showToast;
 
   if (!isOpen || !debt) return null;
 
@@ -46,13 +53,13 @@ export function PaymentModal({
       const amountNum = parseFloat(amount);
 
       if (amountNum <= 0) {
-        showToast("Jumlah pembayaran harus lebih dari 0", "error");
+        notify("Jumlah pembayaran harus lebih dari 0", "error");
         setIsLoading(false);
         return;
       }
 
       if (amountNum > debt.remainingDebt) {
-        showToast("Jumlah pembayaran melebihi sisa utang", "error");
+        notify("Jumlah pembayaran melebihi sisa utang", "error");
         setIsLoading(false);
         return;
       }
@@ -66,16 +73,16 @@ export function PaymentModal({
       });
 
       if (result.success) {
-        showToast(result.message || "Pembayaran berhasil dicatat", "success");
+        notify(result.message || "Pembayaran berhasil dicatat", "success");
         onSuccess();
         onClose();
         resetForm();
       } else {
-        showToast(result.error || "Gagal mencatat pembayaran", "error");
+        notify(result.error || "Gagal mencatat pembayaran", "error");
       }
     } catch (error) {
       console.error("Error adding payment:", error);
-      showToast("Terjadi kesalahan", "error");
+      notify("Terjadi kesalahan", "error");
     } finally {
       setIsLoading(false);
     }
@@ -89,8 +96,8 @@ export function PaymentModal({
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-container w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <div className="modal-overlay" onClick={onClose}>
+      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="modal-container w-full max-w-2xl max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-[#1C1917] border-b border-white/10 px-6 py-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold tracking-tight text-stone-100">Bayar Utang Supplier</h2>
@@ -176,7 +183,7 @@ export function PaymentModal({
               Jumlah Bayar <span className="text-red-500">*</span>
             </label>
             <input
-              type="number"
+              type="number" inputMode="decimal"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="input-field"
