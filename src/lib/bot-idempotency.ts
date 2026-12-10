@@ -191,7 +191,10 @@ const prismaIdempotencyStore: IdempotencyStore = {
   },
   async deleteMany({ key, endpoint, requestHash }) {
     return prisma.idempotencyKey.deleteMany({
-      where: { key, endpoint, requestHash, responseJson: null },
+      // responseJson null mentah DITOLAK tipe Prisma (JsonNullableFilter):
+      // untuk "belum ada snapshot" (NULL database) harus Prisma.DbNull,
+      // bukan null dan bukan JsonNull (itu nilai JSON null, beda arti).
+      where: { key, endpoint, requestHash, responseJson: { equals: Prisma.DbNull } },
     });
   },
 };
@@ -288,8 +291,8 @@ export async function checkIdempotency(
  * mendapat 409 "sedang diproses" sampai TTL 5 menit habis.
  *
  * Hapus HANYA baris reservasi tanpa snapshot yang hash-nya cocok
- * (where `responseJson: null`): snapshot yang sudah tersimpan tidak
- * pernah dihapus, jadi replay tetap aman. Aman dipanggil karena semua
+ * (where `responseJson` = DbNull, alias NULL database): snapshot yang sudah
+ * tersimpan tidak pernah dihapus, jadi replay tetap aman. Aman dipanggil karena semua
  * handler tulis memakai transaksi DB — gagal = tidak ada tulis yang
  * bertahan, jadi melepas kunci tidak membuka celah tulis ganda.
  * Route memanggil ini tepat saat handler mengembalikan
