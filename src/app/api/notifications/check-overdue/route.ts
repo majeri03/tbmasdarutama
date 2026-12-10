@@ -101,22 +101,63 @@ async function handler(request: NextRequest) {
     }
     await recordRateLimitHit(rateKey, CHECK_OVERDUE_WINDOW_MS);
 
-    // QA FIX (M-18, Nov 2026): sebelum mengirim notifikasi, balik dulu status
-    // hutang yang sudah lewat jatuh tempo jadi OVERDUE (pelanggan + supplier).
-    // Fungsi ini dari patch QA backend (customer-debt.actions.ts).
-    // Kalau patch QA belum dipasang, baris ini gagal di-build — pasang patch
-    // QA dulu, atau hapus 2 baris ini sementara (notifikasi tetap jalan).
-    // PKG-H: force=true — route sudah mengautentikasi pemanggilnya (cron
-    // secret / ADMIN+), sementara updateAllOverdueDebts tanpa force akan
-    // mengembalikan `skipped` karena cron tidak membawa sesi web.
-    const overdue = await updateAllOverdueDebts({ force: true });
-    const result = await NotificationService.checkOverdueAndLowStock();
+    // FIX AUDIT (9 Des 2026, LOG-408): tiap langkah dibungkus try/catch
+    // SENDIRI — dulu kalau langkah push melempar, catch luar langsung
+    // mengembalikan error dan email tidak pernah dicoba hari itu.
+    // Sekarang email tetap jalan walau push gagal, dan sebaliknya.
+    // FIX AUDIT (9 Des 2026, LOG-417): hasil flip OVERDUE dicek —
+    // dulu `overdue.count` dipakai mentah; kalau flip gagal, count =
+    // undefined dan respons sukses menampilkan "undefined hutang".
+    const stepErrors: string[] = [];
+    let overdueUpdated = 0;
+    try {
+      // QA FIX (M-18, Nov 2026): sebelum mengirim notifikasi, balik dulu status
+      // hutang yang sudah lewat jatuh tempo jadi OVERDUE (pelanggan + supplier).
+      // PKG-H: force=true — route sudah mengautentikasi pemanggilnya (cron
+      // secret / ADMIN+), sementara updateAllOverdueDebts tanpa force akan
+      // mengembalikan `skipped` karena cron tidak membawa sesi web.
+      const overdue = await updateAllOverdueDebts({ force: true });
+      if (!overdue.success) {
+        stepErrors.push(`flip OVERDUE gagal: ${overdue.error ?? "tidak diketahui"}`);
+      } else {
+        overdueUpdated = overdue.count ?? 0;
+      }
+    } catch (e) {
+      stepErrors.push(`flip OVERDUE gagal: ${e instanceof Error ? e.message : "tidak diketahui"}`);
+    }
+
+    let result = { debtSent: 0, stockSent: 0 };
+    try {
+      result = await NotificationService.checkOverdueAndLowStock();
+    } catch (e) {
+      stepErrors.push(`cek push gagal: ${e instanceof Error ? e.message : "tidak diketahui"}`);
+    }
+
     // PKG-H: email ringkasan utang jatuh tempo (piutang + utang supplier)
     // ke penerima yang diatur SUPER_ADMIN. Dedup harian di dalam fungsi.
-    const email = await NotificationService.sendDebtDueEmails();
+    let email: Awaited<ReturnType<typeof NotificationService.sendDebtDueEmails>> | null = null;
+    try {
+      email = await NotificationService.sendDebtDueEmails();
+    } catch (e) {
+      stepErrors.push(`email gagal: ${e instanceof Error ? e.message : "tidak diketahui"}`);
+    }
+
+    const emailText = email
+      ? email.sent
+        ? `terkirim ke ${email.recipientCount} penerima`
+        : `tidak dikirim (${email.reason})`
+      : "tidak dicoba (error)";
+    const message =
+      `Cek selesai: ${overdueUpdated} hutang jadi OVERDUE, ${result.debtSent} notifikasi hutang, ${result.stockSent} notifikasi stok rendah dikirim. ` +
+      `Email utang: ${emailText}.` +
+      (stepErrors.length > 0 ? ` PERHATIAN — ada langkah gagal: ${stepErrors.join(" | ")}` : "");
+    if (stepErrors.length > 0) {
+      console.error("[CHECK_OVERDUE_PARTIAL_FAILURE]", stepErrors);
+      return errorResponse(message, 500);
+    }
     return successResponse(
-      { ...result, overdueUpdated: overdue.count, email },
-      `Cek selesai: ${overdue.count} hutang jadi OVERDUE, ${result.debtSent} notifikasi hutang, ${result.stockSent} notifikasi stok rendah dikirim. Email utang: ${email.sent ? `terkirim ke ${email.recipientCount} penerima` : `tidak dikirim (${email.reason})`}.`
+      { ...result, overdueUpdated, email },
+      message
     );
   } catch (error) {
     console.error("[CHECK_OVERDUE_ERROR]", error);

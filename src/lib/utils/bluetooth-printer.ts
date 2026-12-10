@@ -285,32 +285,71 @@ export async function connectThermalPrinter(): Promise<ThermalPrinterHandle> {
   return cachedHandle;
 }
 
+async function writeOneChunk(
+  characteristic: BluetoothRemoteGATTCharacteristic,
+  chunk: Uint8Array
+): Promise<void> {
+  if (characteristic.properties.writeWithoutResponse) {
+    await characteristic.writeValueWithoutResponse(chunk as BufferSource);
+  } else {
+    await characteristic.writeValue(chunk as BufferSource);
+  }
+}
+
 async function writeChunked(
   characteristic: BluetoothRemoteGATTCharacteristic,
   data: Uint8Array
 ) {
   // MTU BLE kecil — kirim per 100 byte dengan jeda supaya printer tidak
   // kehilangan potongan (pola yang sama dipakai banyak printer thermal BLE).
+  // FIX AUDIT (9 Des 2026, LOG-705): tiap chunk dicoba 1x lagi bila gagal
+  // — dulu satu chunk gagal membatalkan seluruh cetak di tengah struk
+  // (struk setengah tercetak, tanpa penanda untuk cetak ulang).
   const CHUNK = 100;
   for (let i = 0; i < data.length; i += CHUNK) {
     const chunk = data.slice(i, i + CHUNK);
-    if (characteristic.properties.writeWithoutResponse) {
-      await characteristic.writeValueWithoutResponse(chunk as BufferSource);
-    } else {
-      await characteristic.writeValue(chunk as BufferSource);
+    try {
+      await writeOneChunk(characteristic, chunk);
+    } catch (e) {
+      console.warn("[BT-PRINTER] Chunk gagal, coba 1x lagi:", e instanceof Error ? e.message : e);
+      await writeOneChunk(characteristic, chunk);
     }
     await new Promise((r) => setTimeout(r, 25));
   }
 }
 
-/** Cetak struk invoice ke printer thermal Bluetooth (sambung dulu kalau perlu). */
+/**
+ * FIX AUDIT (9 Des 2026, LOG-705): handle cache dicek koneksinya dulu —
+ * dulu `cachedHandle` dipakai apa adanya; bila printer mati/keluar
+ * jangkauan tanpa event `gattserverdisconnected`, tulis gagal di tengah.
+ * Bila tulis gagal, cache dibersihkan, sambung ulang SEKALI, lalu cetak
+ * ulang dari AWAL (bukan lanjut di tengah — struk tidak boleh terpotong).
+ */
 export async function printThermalReceipt(
   invoice: InvoiceData,
   store: StoreSetting | null | undefined
 ): Promise<void> {
-  const handle = cachedHandle ?? (await connectThermalPrinter());
   const bytes = buildThermalReceiptBytes(invoice, store);
-  await writeChunked(handle.characteristic, bytes);
+  let handle = cachedHandle;
+  // `connected` ada di runtime browser, tapi tidak di lib.dom TS proyek
+  // ini — dibaca lewat cast supaya tsc tidak protes.
+  const gatt = handle?.device.gatt as
+    | (BluetoothRemoteGATTServer & { connected?: boolean })
+    | null
+    | undefined;
+  if (handle && gatt && gatt.connected === false) {
+    cachedHandle = null;
+    handle = null;
+  }
+  if (!handle) handle = await connectThermalPrinter();
+  try {
+    await writeChunked(handle.characteristic, bytes);
+  } catch (e) {
+    console.warn("[BT-PRINTER] Cetak gagal, sambung ulang & cetak dari awal:", e instanceof Error ? e.message : e);
+    cachedHandle = null;
+    const retryHandle = await connectThermalPrinter();
+    await writeChunked(retryHandle.characteristic, bytes);
+  }
 }
 
 export function disconnectThermalPrinter() {

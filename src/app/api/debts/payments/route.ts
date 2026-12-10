@@ -14,6 +14,7 @@ import {
   checkIdempotency,
   saveIdempotentWebResponse,
   replayIdempotentWebResponse,
+  releaseIdempotencyReservation,
 } from "@/lib/bot-idempotency";
 import { hasMinimumRole } from "@/lib/utils/role";
 
@@ -63,17 +64,23 @@ export async function POST(request: NextRequest) {
     const { type, ...paymentData } = body;
 
     // Validasi tipe pembayaran
+    // FIX AUDIT (9 Des 2026, LOG-307): validasi gagal -> lepas reservasi
+    // supaya retry dengan kunci yang sama tidak terkunci 409 selama
+    // 5 menit (lihat releaseIdempotencyReservation di bot-idempotency.ts).
     if (!type || !["customer", "supplier"].includes(type)) {
+      if (idemKey) await releaseIdempotencyReservation(idemKey, "/api/debts/payments", body);
       return validationErrorResponse(
         'Field "type" wajib diisi dengan nilai "customer" atau "supplier".'
       );
     }
 
     if (!paymentData.debtId) {
+      if (idemKey) await releaseIdempotencyReservation(idemKey, "/api/debts/payments", body);
       return validationErrorResponse('Field "debtId" wajib diisi.');
     }
 
     if (!paymentData.amount || paymentData.amount <= 0) {
+      if (idemKey) await releaseIdempotencyReservation(idemKey, "/api/debts/payments", body);
       return validationErrorResponse('Field "amount" harus lebih dari 0.');
     }
 
@@ -86,6 +93,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!result.success) {
+      if (idemKey) await releaseIdempotencyReservation(idemKey, "/api/debts/payments", body);
       return errorResponse(result.error || "Gagal mencatat pembayaran.", 400);
     }
 

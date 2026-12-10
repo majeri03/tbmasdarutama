@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Trash2, X, AlertTriangle, Loader2 } from "lucide-react";
 import { deleteCategory } from "@/lib/actions/category.actions";
-import { useModalChrome } from "@/components/ui/useModalChrome";
+// FIX AUDIT (9 Des 2026, LOG-603/604): pakai Modal bersama — dulu overlay
+// sendiri bg-black/20 (beda dari mayoritas modal bg-black/70).
+import { Modal } from "@/components/ui/Modal";
 
 interface DeleteCategoryDialogProps {
   category: {
@@ -21,7 +23,6 @@ export function DeleteCategoryDialog({
   onSuccess,
   onError,
 }: DeleteCategoryDialogProps) {
-  const modalRef = useModalChrome(onClose);
   const [loading, setLoading] = useState(false);
 
   const handleDelete = async () => {
@@ -44,8 +45,7 @@ export function DeleteCategoryDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/20 backdrop-blur-sm animate-fade-in" onClick={onClose}>
-      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="glass-card p-6 w-full max-w-md animate-slide-up">
+    <Modal onClose={onClose}>
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-center gap-3">
             <div
@@ -107,7 +107,6 @@ export function DeleteCategoryDialog({
             )}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

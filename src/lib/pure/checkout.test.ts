@@ -190,3 +190,76 @@ describe("validatePaymentAndChange", () => {
     ).toEqual({ changeAmount: 0 });
   });
 });
+
+describe("prepareCheckoutItems — LOG-114 pembulatan rupiah", () => {
+  it("subtotal per baris dan totalAmount dibulatkan ke rupiah bulat", () => {
+    // Harga bersen: 10.666,67 x 3 = 32.000,01 secara desimal; float
+    // bisa menyimpan 32000.00999... — yang tersimpan harus bulat.
+    const produk = semen();
+    produk.productUnits = [
+      {
+        id: "pu-sak",
+        unitId: "u-sak",
+        conversionValue: 1,
+        sellPrice: 10666.67,
+        isPrimary: true,
+      },
+    ];
+    const { lines, totalAmount } = prepareCheckoutItems(
+      [{ productId: "p-semen", productUnitId: "pu-sak", quantity: 3 }],
+      [produk],
+      unitNames
+    );
+    expect(Number.isInteger(lines[0].subtotal)).toBe(true);
+    expect(lines[0].subtotal).toBe(32000);
+    expect(Number.isInteger(totalAmount)).toBe(true);
+    expect(totalAmount).toBe(32000);
+  });
+});
+
+describe("snapshot HPP — SaleItem.buyPrice (LOG-103, audit ronde 3)", () => {
+  function semenDenganBeli(): CheckoutProduct {
+    return {
+      id: "p-semen",
+      name: "Semen Tonasa",
+      code: "SMN-001",
+      currentStock: 100,
+      productUnits: [
+        // Harga beli primer Sak Rp60.000; Kg sengaja ditulis Rp1.300 (beda
+        // dari 60.000/50 = 1.200) supaya ketahuan kalau snapshot salah
+        // mengambil harga beli satuan jual apa adanya.
+        { id: "pu-sak", unitId: "u-sak", conversionValue: 1, sellPrice: 80000, buyPrice: 60000, isPrimary: true },
+        { id: "pu-kg", unitId: "u-kg", conversionValue: 50, sellPrice: 1600, buyPrice: 1300, isPrimary: false },
+      ],
+    };
+  }
+
+  it("satuan primer: buyPrice = harga beli primer", () => {
+    const { lines } = prepareCheckoutItems(
+      [{ productId: "p-semen", productUnitId: "pu-sak", quantity: 2 }],
+      [semenDenganBeli()],
+      unitNames
+    );
+    expect(lines[0].buyPrice).toBe(60000);
+  });
+
+  it("satuan eceran: buyPrice = beli primer / conversionValue (DIBAGI)", () => {
+    const { lines } = prepareCheckoutItems(
+      [{ productId: "p-semen", productUnitId: "pu-kg", quantity: 100 }],
+      [semenDenganBeli()],
+      unitNames
+    );
+    // 60.000 / 50 = 1.200 — BUKAN 1.300 (harga beli Kg di master) dan
+    // BUKAN 60.000 x 50 (kalau kebalik seperti bug lama LOG-105).
+    expect(lines[0].buyPrice).toBe(1200);
+  });
+
+  it("tanpa harga beli di master: buyPrice 0 (fallback laporan yang jalan)", () => {
+    const { lines } = prepareCheckoutItems(
+      [{ productId: "p-semen", productUnitId: "pu-sak", quantity: 1 }],
+      [semen()],
+      unitNames
+    );
+    expect(lines[0].buyPrice).toBe(0);
+  });
+});

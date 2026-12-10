@@ -32,14 +32,23 @@ export function calculateCart(
   customer: POSCustomer | null,
   additionalDiscount: number = 0
 ): CartCalculation {
-  // 1. Calculate subtotal (sum of all item subtotals)
-  const subtotal = items.reduce((sum, item) => sum + item.subtotal, 0);
+  // 1. Calculate subtotal (sum of all item subtotals).
+  // FIX AUDIT (9 Des 2026, LOG-111): subtotal per baris dijepit di 0 —
+  // diskon item yang melebihi harga kotor membuat subtotal negatif di
+  // keranjang, padahal server menjepit per-item (prepareCheckoutItems).
+  // gross = subtotal + discount; diskon efektif = min(diskon, gross).
+  const effItems = items.map((item) => {
+    const gross = item.subtotal + item.discount;
+    const effDiscount = Math.min(Math.max(item.discount, 0), Math.max(gross, 0));
+    return { subtotal: Math.max(0, gross - effDiscount), discount: effDiscount };
+  });
+  const subtotal = effItems.reduce((sum, item) => sum + item.subtotal, 0);
 
   // 2. Calculate total item discount
   // BUG #23 (batch 1b): semua komponen diskon dibulatkan SEKALI ke rupiah
   // bulat (Math.round — sama seperti pembulatan formatCurrency) sebelum
   // dipakai menghitung total, supaya angka yang tampil = angka yang disimpan.
-  const itemDiscount = Math.round(items.reduce((sum, item) => sum + item.discount, 0));
+  const itemDiscount = Math.round(effItems.reduce((sum, item) => sum + item.discount, 0));
 
   // 3. Calculate customer discount (percentage based)
   const customerDiscountPercent = customer ? getCustomerDiscount(customer.type) : 0;
@@ -47,12 +56,22 @@ export function calculateCart(
   // Rp127,50). Tanpa pembulatan di sini, tampilan membulatkan diskon ke
   // Rp128 tapi total dihitung dari nilai mentah (Rp2.422,50 -> tampil
   // Rp2.423) sehingga keduanya selisih Rp1.
+  // FIX AUDIT (9 Des 2026, LOG-106): basisnya subtotal NET (sudah bersih
+  // diskon item). Rumus lama (subtotal - itemDiscount) mengurangkan diskon
+  // item dua kali — pelanggan GROSIR/PROYEK kelebihan bayar.
   const customerDiscount = Math.round(
-    (subtotal - itemDiscount) * (customerDiscountPercent / 100)
+    subtotal * (customerDiscountPercent / 100)
   );
 
   // Diskon tambahan (input manual, rupiah) juga dibulatkan ke rupiah bulat.
-  const roundedAdditionalDiscount = Math.round(additionalDiscount);
+  // FIX AUDIT (9 Des 2026, LOG-111): dijepit ke [0, sisa subtotal] —
+  // diskon negatif menaikkan total tampil, diskon melebihi sisa membuat
+  // total tampil lebih kecil dari yang disimpan server (server menjepit
+  // total diskon ke totalAmount di computeGrandTotal).
+  const roundedAdditionalDiscount = Math.min(
+    Math.max(Math.round(additionalDiscount), 0),
+    Math.max(0, subtotal - itemDiscount - customerDiscount)
+  );
 
   // 4. Total discount (item + additional + customer)
   const totalDiscount = itemDiscount + roundedAdditionalDiscount + customerDiscount;

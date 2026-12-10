@@ -19,10 +19,22 @@ import {
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
 import { pointsEarnedForSale } from "@/lib/pure/points";
+import { creditDueDate } from "@/lib/pure/wita-days";
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
 
-// Get products for POS
-export async function getPOSProducts(search?: string, categoryId?: string) {
+// Jumlah produk per halaman POS (LOG-605).
+// Sengaja TIDAK di-export: file ini "use server", dan Next.js hanya
+// mengizinkan export fungsi async dari file server action — export const
+// angka di sini membuat SELURUH modul gagal di-build Vercel
+// ("The module has no exports at all", PR #5).
+const POS_PAGE_SIZE = 20;
+
+// Get products for POS — paginasi berbasis skip (LOG-605).
+// Dulu `take: 20` tanpa skip/cursor: toko dengan >20 produk tidak pernah
+// menampilkan produk ke-21+ di katalog (hanya lewat pencarian/barcode).
+// Sekarang pemanggil bisa meminta halaman berikut dengan `skip`, dan
+// `hasMore` memberi tahu apakah masih ada produk berikutnya.
+export async function getPOSProducts(search?: string, categoryId?: string, skip = 0) {
   try {
     const session = await auth();
 
@@ -68,7 +80,8 @@ export async function getPOSProducts(search?: string, categoryId?: string) {
 
     const products = await prisma.product.findMany({
       where,
-      take: 20,
+      take: POS_PAGE_SIZE + 1,
+      skip,
       orderBy: { name: "asc" },
       include: {
         productUnits: {
@@ -92,7 +105,8 @@ export async function getPOSProducts(search?: string, categoryId?: string) {
     });
 
     //Convert Decimal to number before sending to client
-    const serializedProducts = products.map((product) => ({
+    const hasMore = products.length > POS_PAGE_SIZE;
+    const serializedProducts = products.slice(0, POS_PAGE_SIZE).map((product) => ({
       ...product,
       productUnits: product.productUnits.map((pu) => ({
         ...pu,
@@ -104,6 +118,7 @@ export async function getPOSProducts(search?: string, categoryId?: string) {
     return {
       success: true,
       data: serializedProducts,
+      hasMore,
     };
   } catch (error) {
     console.error("Get POS products error:", error);
@@ -296,6 +311,13 @@ export async function createPosTransaction(data: CreateSaleInput) {
     } catch (e) {
       return { success: false, error: e instanceof Error ? e.message : "Item tidak valid." };
     }
+    // FIX AUDIT (9 Des 2026, LOG-104): cap pajak 25% dari total
+    // hitung-ulang (cermin createSale; refine Zod memakai total kiriman
+    // klien sehingga bisa di-bypass).
+    // Number(): lihat sale.actions.ts — validated.* unknown di sandbox tsc.
+    if (Number(validated.tax) > prepared.totalAmount * 0.25) {
+      return { success: false, error: "Pajak maksimal 25% dari total." };
+    }
     const totals = computeGrandTotal(prepared.totalAmount, validated.discount, validated.tax);
     let changeAmount: number;
     try {
@@ -399,6 +421,7 @@ export async function createPosTransaction(data: CreateSaleInput) {
                     ? validated.notes.trim()
                     : "POS Transaction",
                 saleItems: {
+                    // FIX AUDIT (9 Des 2026, LOG-103): snapshot HPP.
                     create: prepared.lines.map((item) => ({
                         productId: item.productId,
                         unitId: item.unitId,
@@ -406,6 +429,7 @@ export async function createPosTransaction(data: CreateSaleInput) {
                         unitPrice: item.unitPrice,
                         discount: item.discount,
                         subtotal: item.subtotal,
+                        buyPrice: item.buyPrice,
                     }))
                 }
             },
@@ -466,7 +490,7 @@ export async function createPosTransaction(data: CreateSaleInput) {
                 totalDebt: totals.grandTotal,
                 paidAmount: validated.paidAmount,
                 remainingDebt,
-                dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+                dueDate: creditDueDate(), // 30 hari, awal hari WITA (LOG-403)
                 status: debtStatus,
                 notes: "POS Credit",
               },

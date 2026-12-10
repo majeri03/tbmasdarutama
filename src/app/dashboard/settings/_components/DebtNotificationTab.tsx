@@ -75,9 +75,15 @@ export default function DebtNotificationTab() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [debtEmailEnabled, setDebtEmailEnabled] = useState(true);
-  const [milestone1, setMilestone1] = useState("3");
-  const [milestone2, setMilestone2] = useState("7");
-  const [milestone3, setMilestone3] = useState("30");
+  // FIX AUDIT (9 Des 2026, LOG-420): tonggak disimpan sebagai array —
+  // dulu hanya 3 input tetap, jadi tonggak ke-4/ke-5 yang tersimpan
+  // (skema membolehkan sampai 5) hilang diam-diam saat Simpan ditekan.
+  // Sekarang semua nilai yang tersimpan tampil & bisa diedit (maks 5).
+  const [milestones, setMilestones] = useState<string[]>(["3", "7", "30"]);
+  const [milestonesNote, setMilestonesNote] = useState("");
+  // FIX AUDIT (9 Des 2026, LOG-410): saklar push utang jatuh tempo —
+  // dulu saklar email di atas TIDAK memengaruhi push sama sekali.
+  const [debtPushEnabled, setDebtPushEnabled] = useState(true);
   const [daysBefore, setDaysBefore] = useState("3");
 
   const [recipients, setRecipients] = useState<RecipientRow[]>([]);
@@ -116,12 +122,25 @@ export default function DebtNotificationTab() {
         debtEmailEnabled?: boolean;
         debtReminderDays?: string;
         debtEmailDaysBefore?: number;
+        debtPushEnabled?: boolean;
       };
       setDebtEmailEnabled(s.debtEmailEnabled ?? true);
-      const parts = (s.debtReminderDays ?? "3,7,30").split(",");
-      setMilestone1(parts[0] ?? "");
-      setMilestone2(parts[1] ?? "");
-      setMilestone3(parts[2] ?? "");
+      setDebtPushEnabled(s.debtPushEnabled ?? true);
+      // Baca SEMUA tonggak yang tersimpan (maks 5, sesuai skema) — dulu
+      // hanya 3 pertama dibaca dan sisanya hilang saat Simpan (LOG-420).
+      const rawParts = (s.debtReminderDays ?? "3,7,30").split(",");
+      const valid = rawParts
+        .map((v) => Number(v.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 365);
+      const shown = [...new Set(valid)].sort((a, b) => a - b).slice(0, 5);
+      setMilestones(shown.length > 0 ? shown.map(String) : ["3", "7", "30"]);
+      if (rawParts.length > shown.length || valid.length !== rawParts.length) {
+        setMilestonesNote(
+          `Perhatian: jadwal tersimpan "${s.debtReminderDays ?? "3,7,30"}" punya nilai di luar batas (maks 5 tonggak, 1–365 hari) — nilai itu tidak ditampilkan dan akan hilang kalau Anda menekan Simpan. Perbaiki dulu di kolom di bawah.`
+        );
+      } else {
+        setMilestonesNote("");
+      }
       setDaysBefore(String(s.debtEmailDaysBefore ?? 3));
     }
   };
@@ -148,7 +167,7 @@ export default function DebtNotificationTab() {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    const normalized = normalizeReminderDays([milestone1, milestone2, milestone3]);
+    const normalized = normalizeReminderDays(milestones);
     if (!normalized) {
       showToast("Isi minimal satu hari pengingat (1–365 hari)", "error");
       return;
@@ -164,6 +183,7 @@ export default function DebtNotificationTab() {
         debtEmailEnabled,
         debtReminderDays: normalized,
         debtEmailDaysBefore: before,
+        debtPushEnabled,
       });
       if (result.success) {
         showToast("Pengaturan notifikasi utang berhasil disimpan", "success");
@@ -308,9 +328,11 @@ export default function DebtNotificationTab() {
         <p className="text-sm text-stone-400">
           Sekali sehari (pukul 08:00 WITA) sistem mengirim satu email ringkasan
           — piutang pelanggan dan utang supplier yang sudah jatuh tempo, plus
-          yang akan jatuh tempo. Email hanya dikirim pada hari ketika ada utang
-          yang tepat mencapai salah satu tonggak pengingat di bawah ini.
-          Tombol di dalam email membuka langsung halaman utang di aplikasi web.
+          yang akan jatuh tempo. Email dikirim pada hari ketika ada utang yang
+          mencapai salah satu tonggak pengingat di bawah ini — kalau satu hari
+          terlewat (cron/SMTP gagal), pengingat itu dikirim susulan di hari
+          berikut, bukan hilang. Tombol di dalam email membuka langsung halaman
+          utang di aplikasi web.
         </p>
         <label className="flex items-center gap-3 cursor-pointer">
           <input
@@ -321,46 +343,71 @@ export default function DebtNotificationTab() {
           />
           <span className="text-sm font-medium text-stone-300">Aktifkan email pengingat utang</span>
         </label>
+        {/* FIX AUDIT (9 Des 2026, LOG-410): saklar push terpisah — dulu
+            mematikan email TIDAK menghentikan push utang jatuh tempo. */}
+        <label className="flex items-center gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={debtPushEnabled}
+            onChange={(e) => setDebtPushEnabled(e.target.checked)}
+            className="w-4 h-4 accent-[#E5484D] rounded focus:ring-[#E5484D]"
+          />
+          <span className="text-sm font-medium text-stone-300">Aktifkan push HP pengingat utang jatuh tempo (sekali sehari, 08:00 WITA)</span>
+        </label>
+        <p className="text-xs text-stone-400">
+          Push dikirim untuk setiap utang yang sudah jatuh tempo (piutang pelanggan dan utang supplier).
+          Kalau dimatikan, push utang berhenti — email di atas tetap mengikuti saklarnya sendiri.
+        </p>
         <div>
           <label className="label">Ingatkan saat utang sudah lewat jatuh tempo selama (hari)</label>
           <p className="text-xs text-stone-400 mb-2">
-            Satu utang diingatkan maksimal 3 kali — isi hari ke-1, ke-2, dan ke-3.
+            Satu utang diingatkan sekali per tonggak — isi 1 sampai 5 tonggak (1–365 hari).
             Kosongkan satu kolom kalau tonggak itu tidak dipakai.
           </p>
+          {milestonesNote && (
+            <p className="text-xs text-amber-300 bg-amber-500/[0.08] border border-amber-500/30 rounded-lg p-2 mb-2">
+              {milestonesNote}
+            </p>
+          )}
           <div className="flex items-center gap-2 flex-wrap">
-            <input
-              type="number" inputMode="numeric"
-              min={1}
-              max={365}
-              step={1}
-              value={milestone1}
-              onChange={(e) => setMilestone1(e.target.value)}
-              className="glass-input w-24"
-              placeholder="3"
-            />
-            <span className="text-sm text-stone-400">hari,</span>
-            <input
-              type="number" inputMode="numeric"
-              min={1}
-              max={365}
-              step={1}
-              value={milestone2}
-              onChange={(e) => setMilestone2(e.target.value)}
-              className="glass-input w-24"
-              placeholder="7"
-            />
-            <span className="text-sm text-stone-400">hari, dan</span>
-            <input
-              type="number" inputMode="numeric"
-              min={1}
-              max={365}
-              step={1}
-              value={milestone3}
-              onChange={(e) => setMilestone3(e.target.value)}
-              className="glass-input w-24"
-              placeholder="30"
-            />
-            <span className="text-sm text-stone-400">hari.</span>
+            {milestones.map((m, i) => (
+              <span key={i} className="flex items-center gap-2">
+                <input
+                  type="number" inputMode="numeric"
+                  min={1}
+                  max={365}
+                  step={1}
+                  value={m}
+                  onChange={(e) =>
+                    setMilestones((prev) => prev.map((v, j) => (j === i ? e.target.value : v)))
+                  }
+                  className="glass-input w-24"
+                  placeholder="3"
+                  aria-label={`Tonggak pengingat ke-${i + 1} (hari)`}
+                />
+                <span className="text-sm text-stone-400">hari{i < milestones.length - 1 ? "," : "."}</span>
+                {milestones.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setMilestones((prev) => prev.filter((_, j) => j !== i))}
+                    className="text-xs text-stone-400 hover:text-red-400 px-1"
+                    aria-label={`Hapus tonggak ke-${i + 1}`}
+                    title="Hapus tonggak ini"
+                  >
+                    ✕
+                  </button>
+                )}
+              </span>
+            ))}
+            {milestones.length < 5 && (
+              <button
+                type="button"
+                onClick={() => setMilestones((prev) => [...prev, ""])}
+                className="btn-secondary !py-1 !px-3 text-xs inline-flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" /> Tambah tonggak
+              </button>
+            )}
           </div>
         </div>
         <div>

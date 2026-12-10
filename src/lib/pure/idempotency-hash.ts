@@ -14,6 +14,12 @@ export function stableStringify(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value) ?? "null";
   }
+  // FIX AUDIT (9 Des 2026, LOG-308): Date diserialisasi via ISO —
+  // dulu Date diperlakukan sebagai objek kosong ("{}"), jadi dua
+  // payload yang hanya berbeda di field Date menghasilkan hash sama.
+  if (value instanceof Date) {
+    return JSON.stringify(value.toISOString());
+  }
   if (Array.isArray(value)) {
     return `[${value.map((v) => stableStringify(v)).join(",")}]`;
   }

@@ -10,43 +10,34 @@ export function decimalToNumber(decimal: number | Decimal): number {
   return parseFloat(decimal.toString());
 }
 
+// FIX AUDIT (9 Des 2026, LOG-506/C-017): format Rupiah/tanggal kanon
+// ada di src/lib/pure/format-id.ts (satu sumber kebenaran) — fungsi di
+// sini dipertahankan sebagai API, tapi mendelegasikan ke sana supaya
+// web, PDF, dan invoice bot menampilkan angka/tanggal yang sama.
+// FIX AUDIT (9 Des 2026, LOG-507): tanggal invalid mengembalikan "-"
+// (dulu Intl melempar RangeError -> crash 500 di pemanggil).
+import { formatRupiah, formatTanggalWita, formatTanggalJamWita } from "@/lib/pure/format-id";
+
 /**
- * Format currency (Rupiah)
+ * Format currency (Rupiah) — "Rp 78.000" (spasi biasa, kanon C-017).
  */
 export function formatCurrency(amount: number | Decimal): string {
   const numericAmount = typeof amount === "number" ? amount : decimalToNumber(amount);
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(numericAmount);
+  return formatRupiah(numericAmount);
 }
 
 /**
- * Format date to Indonesian format
+ * Format date to Indonesian format (WITA) — tanggal invalid -> "-".
  */
 export function formatDate(date: Date | string): string {
-  const dateObj = typeof date === "string" ? new Date(date) : date;
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  }).format(dateObj);
+  return formatTanggalWita(date);
 }
 
 /**
- * Format date time to Indonesian format
+ * Format date time to Indonesian format (WITA) — tanggal invalid -> "-".
  */
 export function formatDateTime(date: Date | string): string {
-  const dateObj = typeof date === "string" ? new Date(date) : date;
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(dateObj);
+  return formatTanggalJamWita(date);
 }
 
 /**

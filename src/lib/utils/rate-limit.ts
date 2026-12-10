@@ -17,6 +17,14 @@
  * login saat DB bermasalah — login itu sendiri tetap akan gagal di
  * langkah berikutnya kalau DB memang mati. Semua kegagalan dicatat
  * ke console.error server.
+ * PENGECUALIAN (FIX AUDIT 9 Des 2026, LOG-314/WEB-SEC-06): untuk jalur
+ * LOGIN dan GANTI PASSWORD, fail-open berarti penyerang bisa
+ * brute-force gratis saat DB setengah-mati. Jalur itu memakai
+ * `isRateLimitedOrError` yang membedakan "tidak terbatas" dari
+ * "ceknya error" — kalau ceknya error, login/ganti password DITOLAK
+ * (fail-closed, 429). Login yang sah tidak dirugikan melebihi kondisi
+ * DB-mati itu sendiri (login butuh DB juga). Rate limit non-login
+ * tetap fail-open seperti sebelumnya.
  */
 import prisma from "@/lib/prisma";
 
@@ -48,14 +56,35 @@ export async function isRateLimited(
   maxAttempts: number,
   windowMs: number
 ): Promise<boolean> {
+  const { limited } = await isRateLimitedOrError(key, maxAttempts, windowMs);
+  return limited;
+}
+
+/**
+ * FIX AUDIT (9 Des 2026, LOG-314) — varian fail-closed untuk jalur
+ * login/ganti password. Mengembalikan `{ limited, error }`:
+ * - error=false, limited=true/false: hasil cek normal.
+ * - error=true: DB tidak bisa dijangkau saat cek — pemanggil WAJIB
+ *   menolak (429), bukan mengizinkan. Kegagalan dicatat menonjol.
+ */
+export async function isRateLimitedOrError(
+  key: string,
+  maxAttempts: number,
+  windowMs: number
+): Promise<{ limited: boolean; error: boolean }> {
   try {
     const row = await prisma.rateLimit.findUnique({ where: { key } });
-    if (!row) return false;
-    if (Date.now() - row.windowStart.getTime() > windowMs) return false;
-    return row.count >= maxAttempts;
+    if (!row) return { limited: false, error: false };
+    if (Date.now() - row.windowStart.getTime() > windowMs)
+      return { limited: false, error: false };
+    return { limited: row.count >= maxAttempts, error: false };
   } catch (error) {
-    console.error("[RATE_LIMIT_CHECK_ERROR]", key, error);
-    return false;
+    console.error(
+      "[RATE_LIMIT_CHECK_ERROR_FAIL_CLOSED] cek rate limit gagal karena DB — jalur login/ganti password DITOLAK:",
+      key,
+      error
+    );
+    return { limited: false, error: true };
   }
 }
 

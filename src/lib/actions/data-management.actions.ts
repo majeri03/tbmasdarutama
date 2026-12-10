@@ -101,7 +101,22 @@ export async function getDataStatistics() {
 
 // HAPUS TRANSAKSI: Delete only SALES data
 // Stok produk tidak direset — hanya data penjualan & turunannya dihapus
-export async function hapusSemuaTransaksiPenjualan(password: string) {
+// FIX AUDIT (9 Des 2026, LOG-701): tipe hasil eksplisit — spread
+// kondisional `warning` melebarkan `success: true` jadi `boolean`,
+// pemanggil tidak bisa mempersempit untuk membaca message/detail.
+export type DataManagementResult = {
+  success: boolean;
+  message?: string;
+  detail?: unknown;
+  error?: string;
+  r2Deleted?: number;
+  r2Failed?: number;
+  warning?: string;
+};
+
+export async function hapusSemuaTransaksiPenjualan(
+  password: string
+): Promise<DataManagementResult> {
   try {
     await verifyCurrentUserPassword(password);
 
@@ -128,11 +143,21 @@ export async function hapusSemuaTransaksiPenjualan(password: string) {
       };
     });
 
-    // Hapus file R2 milik data yang baru dihapus (tidak menahan respon).
+    // FIX AUDIT (9 Des 2026, LOG-701): hapus R2 DITUNGGU dan hasilnya
+    // dilaporkan jujur — dulu fire-and-forget (void + catch warn), jadi
+    // pengguna menerima "berhasil" padahal bukti transfer/foto DO bisa
+    // gagal terhapus dan tetap tersimpan di R2.
+    let r2Deleted = 0;
+    let r2Failed = 0;
     if (r2Keys.length > 0) {
-      void deleteR2FilesByKeys(r2Keys).catch((e) =>
-        console.warn("[R2_BULK_DELETE_WARN]", e)
-      );
+      try {
+        const r2 = await deleteR2FilesByKeys(r2Keys);
+        r2Deleted = r2.deleted;
+        r2Failed = r2.failed;
+      } catch (e) {
+        console.warn("[R2_BULK_DELETE_WARN]", e);
+        r2Failed = r2Keys.length;
+      }
     }
 
     revalidatePath("/dashboard");
@@ -144,6 +169,11 @@ export async function hapusSemuaTransaksiPenjualan(password: string) {
       success: true,
       message: `Berhasil menghapus ${result.sales} penjualan, ${result.customerDebts} utang pelanggan, dan ${result.deliveryOrders} surat jalan.`,
       detail: result,
+      r2Deleted,
+      r2Failed,
+      ...(r2Failed > 0
+        ? { warning: `${r2Failed} file gagal dihapus dari penyimpanan (R2) — bukti transfer/foto masih tersimpan. Periksa halaman Penyimpanan (status DELETE_FAILED) dan hapus ulang dari sana.` }
+        : {}),
     };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Operasi gagal" };
@@ -152,7 +182,10 @@ export async function hapusSemuaTransaksiPenjualan(password: string) {
 
 // TUTUP BUKU TAHUNAN: Wipe ALL transactional data + reset stock to 0
 // Ini adalah operasi year-end closing — data master tetap aman
-export async function tutupBukuTahunan(password: string, tahun: number) {
+export async function tutupBukuTahunan(
+  password: string,
+  tahun: number
+): Promise<DataManagementResult> {
   try {
     await verifyCurrentUserPassword(password);
 
@@ -200,11 +233,19 @@ export async function tutupBukuTahunan(password: string, tahun: number) {
       };
     });
 
-    // Hapus file R2 milik data yang baru dihapus (tidak menahan respon).
+    // FIX AUDIT (9 Des 2026, LOG-701): lihat hapusSemuaTransaksiPenjualan
+    // di atas — hapus R2 ditunggu + gagal dilaporkan, bukan fire-and-forget.
+    let r2Deleted = 0;
+    let r2Failed = 0;
     if (r2Keys.length > 0) {
-      void deleteR2FilesByKeys(r2Keys).catch((e) =>
-        console.warn("[R2_BULK_DELETE_WARN]", e)
-      );
+      try {
+        const r2 = await deleteR2FilesByKeys(r2Keys);
+        r2Deleted = r2.deleted;
+        r2Failed = r2.failed;
+      } catch (e) {
+        console.warn("[R2_BULK_DELETE_WARN]", e);
+        r2Failed = r2Keys.length;
+      }
     }
 
     revalidatePath("/dashboard");
@@ -220,6 +261,11 @@ export async function tutupBukuTahunan(password: string, tahun: number) {
       success: true,
       message: `Tutup buku tahun ${tahun} berhasil! Semua data transaksi telah dihapus dan stok ${result.resetProducts} produk direset ke 0.`,
       detail: result,
+      r2Deleted,
+      r2Failed,
+      ...(r2Failed > 0
+        ? { warning: `${r2Failed} file gagal dihapus dari penyimpanan (R2) — data yang dikira sudah dimusnahkan saat tutup buku ternyata masih tersimpan. Periksa halaman Penyimpanan (status DELETE_FAILED) dan hapus ulang dari sana.` }
+        : {}),
     };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Operasi tutup buku gagal" };

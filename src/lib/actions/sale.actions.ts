@@ -30,6 +30,7 @@ import {
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
 import { pointsEarnedForSale } from "@/lib/pure/points";
+import { creditDueDate, witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { nextInvoiceNumber } from "@/lib/pure/invoice-number";
 import {
   confirmR2File,
@@ -68,17 +69,17 @@ function buildSaleSearchWhere(search: string): Prisma.SaleWhereInput {
 // normalisasi, `lte` tanggal akhir mengecualikan SELURUH hari itu —
 // rentang 23-24 Nov hanya mengembalikan penjualan 23 Nov. Samakan dengan
 // perbaikan M-31 di src/app/api/sales/route.ts (endOfDay di sana);
-// pemanggilan ganda tetap idempotent karena setHours yang sama.
+// pemanggilan ganda tetap idempotent.
+// FIX AUDIT (9 Des 2026, LOG-504): batas hari kalender WITA, bukan zona
+// server (UTC di Vercel = 07:59 WITA keesokan hari). Dulu penjualan
+// 9 Des 02:00 WITA tidak masuk filter dateFrom=2026-12-09 di daftar
+// penjualan, tapi masuk laporan (WITA) — daftar vs laporan tidak cocok.
 function startOfDay(d: Date): Date {
-  const out = new Date(d);
-  out.setHours(0, 0, 0, 0);
-  return out;
+  return witaDayStartUtc(d);
 }
 
 function endOfDay(d: Date): Date {
-  const out = new Date(d);
-  out.setHours(23, 59, 59, 999);
-  return out;
+  return witaDayEndUtc(d);
 }
 
 // WS-D (25 Nov 2026, batch 2 item 46): awal/akhir "hari ini" dalam WITA
@@ -210,6 +211,15 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
     } catch (e) {
       return { success: false, error: e instanceof Error ? e.message : "Item tidak valid." };
     }
+    // FIX AUDIT (9 Des 2026, LOG-104): cap pajak 25% dihitung dari total
+    // HITUNG-ULANG, bukan total kiriman klien. Refine Zod di skema memakai
+    // data.totalAmount (dari klien) sehingga bisa di-bypass dengan
+    // totalAmount raksasa; jalur bot sudah benar (bot/sales/route.ts:624).
+    // Number(): di sandbox tsc validated.* terinfer unknown (client Prisma
+    // belum ter-generate); di runtime ini sudah number.
+    if (Number(validated.tax) > prepared.totalAmount * 0.25) {
+      return { success: false, error: "Pajak maksimal 25% dari total." };
+    }
     const totals = computeGrandTotal(prepared.totalAmount, validated.discount, validated.tax);
     let changeAmount: number;
     try {
@@ -234,6 +244,7 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
       }
     }
 
+    // FIX AUDIT (9 Des 2026, LOG-103): simpan snapshot HPP per baris.
     const saleItemsData = prepared.lines.map((item) => ({
       productId: item.productId,
       unitId: item.unitId,
@@ -241,6 +252,7 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
       unitPrice: item.unitPrice,
       discount: item.discount,
       subtotal: item.subtotal,
+      buyPrice: item.buyPrice,
     }));
 
     // Nomor invoice dibuat fresh setiap percobaan (M-2 — tabrakan nomor diulang).
@@ -354,7 +366,7 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
                 totalDebt: totals.grandTotal,
                 paidAmount: validated.paidAmount,
                 remainingDebt,
-                dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 Hari
+                dueDate: creditDueDate(), // 30 hari, awal hari WITA (LOG-403)
                 status: debtStatus,
                 notes: `Utang dari penjualan ${invoiceNumber}`,
               },
@@ -493,6 +505,13 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
     } catch (e) {
       return { success: false, error: e instanceof Error ? e.message : "Item tidak valid." };
     }
+    // FIX AUDIT (9 Des 2026, LOG-104): cap pajak 25% dari total
+    // hitung-ulang (cermin createSale di atas; refine Zod memakai total
+    // kiriman klien sehingga bisa di-bypass).
+    // Number(): lihat createSale di atas — validated.* unknown di sandbox tsc.
+    if (Number(validated.tax) > prepared.totalAmount * 0.25) {
+      return { success: false, error: "Pajak maksimal 25% dari total." };
+    }
     const totals = computeGrandTotal(prepared.totalAmount, validated.discount, validated.tax);
     let changeAmount: number;
     try {
@@ -585,6 +604,8 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
     }
 
     // 3. Prepare new Sale Items
+    // FIX AUDIT (9 Des 2026, LOG-103): edit menulis ulang semua baris,
+    // jadi snapshot HPP ikut dihitung ulang dari harga beli saat edit.
     const saleItemsData = prepared.lines.map((item) => ({
       productId: item.productId,
       unitId: item.unitId,
@@ -592,6 +613,7 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
       unitPrice: item.unitPrice,
       discount: item.discount,
       subtotal: item.subtotal,
+      buyPrice: item.buyPrice,
     }));
 
     // Round 2 P5 (d, WEB-LOG-10): penjualan otomatis DO dikenali dari
@@ -711,7 +733,7 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
                         paidAmount: effectivePaid,
                         remainingDebt,
                         status: debtStatus,
-                        dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+                        dueDate: creditDueDate(), // 30 hari, awal hari WITA (LOG-403)
                         notes: `Utang dari edit penjualan ${existingSale.invoiceNumber}`
                     }
                 });
@@ -732,9 +754,23 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
 
         // F. FIX AUDIT (7 Des 2026, WEB-LOG-06): sesuaikan kas dengan
         // total/metode baru — dulu kas tercatat dari total lama.
-        // CREDIT: hanya bagian kasir (effectivePaid − cicilan yang sudah
-        // dibayar, yang punya baris kas sendiri sejak WEB-LOG-01);
-        // non-CREDIT: grandTotal baru.
+        // FIX AUDIT (9 Des 2026, LOG-202/203): bagian kasir = total sudah
+        // dibayar − cicilan yang sudah dibayar lewat menu utang
+        // (baris DebtPayment). Rumus lama (effectivePaid − preservedPaid)
+        // salah karena preservedPaid SUDAH termasuk uang muka kasir:
+        // begitu ada cicilan, edit menghapus baris kas kasir (delta 0)
+        // atau hanya mencatat tambahannya saja. Untuk non-CREDIT,
+        // sisanya dianggap dibayar tunai sekarang: grandTotal − cicilan.
+        const installmentsPaid = existingDebt
+          ? Number(
+              (
+                await tx.debtPayment.aggregate({
+                  where: { customerDebtId: existingDebt.id },
+                  _sum: { amount: true },
+                })
+              )._sum.amount ?? 0
+            )
+          : 0;
         await adjustSaleCashMovement(tx, {
           invoiceNumber: existingSale.invoiceNumber,
           saleId,
@@ -743,8 +779,8 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
             validated.paymentMethod === PaymentMethod.CREDIT
               // Number(): effectivePaid terinfer unknown bila tipe Prisma
               // belum ter-generate; di runtime ini sudah number.
-              ? Number(effectivePaid) - preservedPaid
-              : totals.grandTotal,
+              ? Number(effectivePaid) - installmentsPaid
+              : totals.grandTotal - installmentsPaid,
           userId,
         });
 
@@ -1736,6 +1772,18 @@ export async function deleteSale(id: string, passwordInput?: string, externalSes
       // 4b. Balikkan kas masuk dari penjualan ini (pasangan M-7).
       await reverseCashIn(tx, { invoiceNumber: sale.invoiceNumber, userId: userId, saleId: sale.id });
 
+      // FIX AUDIT (9 Des 2026, LOG-101): kembalikan poin loyalitas yang
+      // didapat dari penjualan ini — cermin cancelSale (WEB-LOG-05).
+      // deleteSale (Tutup Buku) sebelumnya tidak memanggil
+      // reverseSalePoints sama sekali, jadi poin tetap menempel walau
+      // penjualannya sudah dibatalkan.
+      await reverseSalePoints(tx, {
+        customerId: sale.customerId,
+        paymentMethod: sale.paymentMethod,
+        grandTotal: Number(sale.grandTotal),
+        pointsEarned: sale.pointsEarned,
+      });
+
       // 5. Update Delivery Order status to CANCELLED if exists
       if (sale.deliveryOrder) {
         await tx.deliveryOrder.update({
@@ -1844,21 +1892,27 @@ export async function updateSaleProof(
       newFileConfirmed = newRow?.status === "ACTIVE";
     }
 
+    // FIX AUDIT (9 Des 2026, LOG-312): bukti yang gagal dikonfirmasi
+    // DITOLAK (400), bukan ditulis ke notes dengan peringatan saja —
+    // sebelumnya URL sembarang tetap tampil sebagai [BUKTI_TF] padahal
+    // filenya belum tentu tersimpan. File lama tetap utuh.
+    if (proofUrl && !newFileConfirmed) {
+      return {
+        success: false,
+        error: "Bukti pembayaran tidak ditemukan di penyimpanan. Unggah ulang buktinya.",
+      };
+    }
+
     const updated = await prisma.sale.update({
       where: { id: saleId },
       data: { notes: newNotes },
     });
 
     // Hapus file bukti lama dari R2 (kecuali yang masih dipakai sebagai
-    // bukti baru, dan kecuali bukti baru belum terkonfirmasi).
-    if (newFileConfirmed) {
-      for (const oldUrl of oldProofUrls) {
-        if (oldUrl !== proofUrl) await deleteR2FileByUrl(oldUrl);
-      }
-    } else {
-      console.warn(
-        `[UPDATE_SALE_PROOF_WARN] Bukti baru ${proofUrl} belum terkonfirmasi di R2File — file lama dipertahankan untuk sale ${sale.invoiceNumber}.`
-      );
+    // bukti baru). Sampai di sini bukti baru sudah pasti terkonfirmasi
+    // (LOG-312: yang tidak terkonfirmasi ditolak di atas).
+    for (const oldUrl of oldProofUrls) {
+      if (oldUrl !== proofUrl) await deleteR2FileByUrl(oldUrl);
     }
 
     // Jejak audit server-side (tidak ada tabel audit di schema): siapa,

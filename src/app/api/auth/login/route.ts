@@ -6,7 +6,7 @@ import { signMobileToken } from "@/lib/utils/jwt";
 import { errorResponse } from "@/lib/utils/api";
 import {
   getClientIp,
-  isRateLimited,
+  isRateLimitedOrError,
   recordRateLimitHit,
   clearRateLimit,
 } from "@/lib/utils/rate-limit";
@@ -62,8 +62,11 @@ export async function POST(request: NextRequest) {
     const { email, password } = parsed.data;
 
     // 1b. Rate-limit: tolak sebelum cek password kalau sudah terlalu banyak gagal.
+    // FIX AUDIT (9 Des 2026, LOG-314): fail-CLOSED — cek error karena DB
+    // juga ditolak 429 (lihat rate-limit.ts).
     const rateKey = loginRateKey(request, email);
-    if (await isRateLimited(rateKey, LOGIN_MAX_FAILED, LOGIN_WINDOW_MS)) {
+    const rateCheck = await isRateLimitedOrError(rateKey, LOGIN_MAX_FAILED, LOGIN_WINDOW_MS);
+    if (rateCheck.error || rateCheck.limited) {
       return NextResponse.json(
         {
           success: false,
@@ -81,7 +84,8 @@ export async function POST(request: NextRequest) {
     // SETIAP percobaan login (berhasil/gagal) dari IP ini, semua email.
     // Kunci "login-ip:<ip>" dipakai bersama dengan login web (auth.ts).
     const ipRateKey = `login-ip:${getClientIp(request.headers)}`;
-    if (await isRateLimited(ipRateKey, LOGIN_IP_MAX_FAILED, LOGIN_WINDOW_MS)) {
+    const ipRateCheck = await isRateLimitedOrError(ipRateKey, LOGIN_IP_MAX_FAILED, LOGIN_WINDOW_MS);
+    if (ipRateCheck.error || ipRateCheck.limited) {
       return NextResponse.json(
         {
           success: false,

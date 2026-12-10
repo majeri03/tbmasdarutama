@@ -33,6 +33,8 @@ import {
   checkIdempotency,
   saveIdempotency,
   getIdempotencyKey,
+  releaseIdempotencyReservation,
+  hashIdempotencyPayload,
   type IdempotencyStore,
   type IdempotencyRow,
 } from "./bot-idempotency";
@@ -80,6 +82,15 @@ function createFakeStore(): IdempotencyStore & {
       if (status !== undefined) row.status = status;
       if (responseJson !== undefined) row.responseJson = responseJson;
       row.updatedAt = new Date();
+      return { count: 1 };
+    },
+    async deleteMany({ key, endpoint, requestHash }) {
+      const row = rows.get(id(key, endpoint));
+      // Hanya hapus reservasi TANPA snapshot (cermin adapter Prisma).
+      if (!row || row.requestHash !== requestHash) return { count: 0 };
+      if (row.responseJson !== null && row.responseJson !== undefined)
+        return { count: 0 };
+      rows.delete(id(key, endpoint));
       return { count: 1 };
     },
   };
@@ -175,5 +186,57 @@ describe("getIdempotencyKey", () => {
     expect(
       getIdempotencyKey(req({ "Idempotency-Key": "x".repeat(256) }), null)
     ).toBeNull();
+  });
+});
+
+describe("releaseIdempotencyReservation (FIX AUDIT 9 Des 2026, LOG-307)", () => {
+  it("melepas reservasi tanpa snapshot supaya retry kunci yang sama bisa jalan lagi", async () => {
+    const store = createFakeStore();
+    const body = { amount: 100 };
+    expect(await checkIdempotency("k-rel", "/api/sales", body, store)).toEqual({
+      kind: "proceed",
+    });
+    // Tanpa dilepas: retry mendapat "processing".
+    expect(await checkIdempotency("k-rel", "/api/sales", body, store)).toEqual({
+      kind: "processing",
+    });
+    // Dilepas (handler gagal validasi): retry boleh jalan lagi.
+    await releaseIdempotencyReservation("k-rel", "/api/sales", body, store);
+    expect(await checkIdempotency("k-rel", "/api/sales", body, store)).toEqual({
+      kind: "proceed",
+    });
+  });
+
+  it("TIDAK menghapus snapshot yang sudah tersimpan (replay tetap aman)", async () => {
+    const store = createFakeStore();
+    await checkIdempotency("k-snap", "/api/sales", { a: 1 }, store);
+    await saveIdempotency("k-snap", "/api/sales", { a: 1 }, 201, { v: 1 }, store);
+    await releaseIdempotencyReservation("k-snap", "/api/sales", { a: 1 }, store);
+    expect(await checkIdempotency("k-snap", "/api/sales", { a: 1 }, store)).toEqual({
+      kind: "replay",
+      status: 201,
+      body: { v: 1 },
+    });
+  });
+
+  it("TIDAK menghapus reservasi bila hash body beda", async () => {
+    const store = createFakeStore();
+    await checkIdempotency("k-hash", "/api/sales", { a: 1 }, store);
+    await releaseIdempotencyReservation("k-hash", "/api/sales", { a: 2 }, store);
+    expect(await checkIdempotency("k-hash", "/api/sales", { a: 1 }, store)).toEqual({
+      kind: "processing",
+    });
+  });
+});
+
+describe("hashIdempotencyPayload (FIX AUDIT 9 Des 2026, LOG-308)", () => {
+  it("payload yang hanya berbeda di field Date menghasilkan hash beda", () => {
+    const h1 = hashIdempotencyPayload({ date: new Date("2026-12-09T00:00:00.000Z") });
+    const h2 = hashIdempotencyPayload({ date: new Date("2026-12-10T00:00:00.000Z") });
+    expect(h1).not.toBe(h2);
+    // Tanggal yang sama -> hash sama.
+    expect(
+      hashIdempotencyPayload({ date: new Date("2026-12-09T00:00:00.000Z") })
+    ).toBe(h1);
   });
 });

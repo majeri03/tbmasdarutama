@@ -81,6 +81,12 @@ async function getReportStoreInfo(): Promise<{
 // stok harus bulat — beda dengan toPrimaryQuantity yang menolak pecahan).
 function calcItemCogs(item: any): number {
   const quantity = Number(item.quantity) || 0;
+  // FIX AUDIT (9 Des 2026, LOG-103/107): HPP dari SNAPSHOT saat transaksi
+  // (SaleItem.buyPrice, per satuan jual) — harga beli master yang diubah
+  // belakangan tidak lagi mengubah HPP penjualan lama.
+  const snapshot = Number(item.buyPrice ?? 0);
+  if (snapshot > 0) return quantity * snapshot;
+  // Fallback — hanya untuk baris lama (sebelum migrasi buyPrice):
   const units: any[] = item.product?.productUnits ?? [];
   const ownUnit = units.find((pu: any) => pu.unitId === item.unitId);
   const primaryUnit = units.find((pu: any) => pu.isPrimary);
@@ -88,10 +94,14 @@ function calcItemCogs(item: any): number {
     const conv = Number(ownUnit.conversionValue) || 1;
     return quantity * (Number(primaryUnit.buyPrice) / conv);
   }
-  // Baris satuan tidak lengkap: pakai harga beli satuan itu sendiri,
-  // terakhir harga primer (perilaku lama) supaya HPP tidak jadi nol diam-diam.
+  // Harga beli satuan itu sendiri sudah per satuan jual — aman dipakai.
   if (ownUnit) return quantity * Number(ownUnit.buyPrice || 0);
-  if (primaryUnit) return quantity * Number(primaryUnit.buyPrice || 0);
+  // Dulu di sini memakai harga beli PRIMER apa adanya — untuk penjualan
+  // eceran (Kg) HPP membengkak conversionValue kali lipat (50x). Sekarang
+  // hanya dipakai bila satuan yang dijual memang satuan primer.
+  if (primaryUnit && item.unitId === primaryUnit.unitId) {
+    return quantity * Number(primaryUnit.buyPrice || 0);
+  }
   return 0;
 }
 
@@ -428,11 +438,18 @@ export async function getFinancialReport(filters: DateRangeFilter, externalSessi
     const summary = {
       totalRevenue,
       totalDiscount,
-      netRevenue: totalRevenue - totalDiscount,
+      // FIX AUDIT (9 Des 2026, LOG-102): netRevenue = totalRevenue.
+      // grandTotal SUDAH bersih diskon (totalAmount − diskon + pajak),
+      // jadi mengurangkan totalDiscount sekali lagi menghitung diskon 2x.
+      netRevenue: totalRevenue,
       totalCOGS,
       grossProfit,
       grossProfitMargin,
       totalPurchases,
+      // netProfit = grossProfit: belum ada beban operasional yang
+      // tercatat di skema, jadi "Laba Bersih" tidak dikurangkan apa-apa.
+      // Label di tampilan sudah diganti "Laba Kotor" (LOG-108) supaya
+      // tidak menyesatkan; field ini dipertahankan untuk kompatibilitas.
       netProfit: grossProfit,
       transactionCount: serializedSales.length,
       purchaseCount: serializedPurchases.length,

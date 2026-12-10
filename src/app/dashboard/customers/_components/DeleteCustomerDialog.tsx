@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Loader2, Trash2, AlertTriangle } from "lucide-react";
 import { deleteCustomer } from "@/lib/actions/customer.actions";
-import { useModalChrome } from "@/components/ui/useModalChrome";
+// FIX AUDIT (9 Des 2026, LOG-603/604): pakai Modal bersama.
+import { Modal } from "@/components/ui/Modal";
 
 interface DeleteCustomerDialogProps {
   customer: {
@@ -24,7 +25,6 @@ export function DeleteCustomerDialog({
   onSuccess,
   onError,
 }: DeleteCustomerDialogProps) {
-  const modalRef = useModalChrome(onClose, isOpen);
   const [loading, setLoading] = useState(false);
 
   const handleDelete = async () => {
@@ -50,8 +50,7 @@ export function DeleteCustomerDialog({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in" onClick={onClose}>
-      <div ref={modalRef} tabIndex={-1} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="glass-card w-full max-w-md p-6 animate-slide-up">
+    <Modal onClose={onClose}>
         {/* Header */}
         <div className="flex items-start gap-4 mb-6">
           <div className="w-12 h-12 rounded-xl bg-red-100 flex items-center justify-center flex-shrink-0">
@@ -121,7 +120,6 @@ export function DeleteCustomerDialog({
             )}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

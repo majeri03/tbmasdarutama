@@ -121,7 +121,8 @@ export async function recordWrongOtpAttempt(
 export async function verifyEmailOtp(
   email: string,
   otp: string,
-  turnstileToken?: string
+  turnstileToken?: string,
+  opts?: { skipTurnstile?: boolean }
 ) {
   try {
     const normalizedEmail = email.toLowerCase().trim();
@@ -133,8 +134,16 @@ export async function verifyEmailOtp(
 
     // HARDENING (24 Nov 2026): cek bot Turnstile SEBELUM rate limit.
     // Kalau kunci belum diisi, cek dilewati (fail open).
+    // FIX AUDIT (9 Des 2026, LOG-301): skipTurnstile hanya untuk route
+    // API APK (verify-email/resend-otp) — aplikasi native tidak bisa
+    // menyelesaikan widget Turnstile dan tidak pernah mengirim token,
+    // sehingga di production OTP APK selalu gagal. Anti-penyalahgunaan
+    // tetap jalan via rate limit (10x/jam per IP + maks 5x salah).
     const ip = await getRequestIp();
-    if (!(await verifyTurnstileToken(turnstileToken, ip))) {
+    if (
+      !opts?.skipTurnstile &&
+      !(await verifyTurnstileToken(turnstileToken, ip))
+    ) {
       return { success: false, error: TURNSTILE_ERROR_MESSAGE };
     }
 
@@ -185,10 +194,20 @@ export async function verifyEmailOtp(
     }
 
     // Kode cocok: hapus token (sekali pakai) + aktifkan akun.
-    await prisma.emailVerificationToken.delete({ where: { id: token.id } });
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { isActive: true, emailVerifiedAt: new Date() },
+    // FIX AUDIT (9 Des 2026, LOG-313): ATOMIK dalam satu transaksi —
+    // dulu delete lalu update berurutan, jadi dua verifikasi yang sama
+    // persis bersamaan bisa lolos berdua. Token dihapus dulu: pemakaian
+    // kedua mendapat P2025 dan di-rollback.
+    // tx bertipe Prisma.TransactionClient, tapi client belum ter-generate
+    // di sandbox (lihat juga tsc); setelah `npx prisma generate` di laptop,
+    // anotasi any ini bisa diganti tipe aslinya.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await prisma.$transaction(async (tx: any) => {
+      await tx.emailVerificationToken.delete({ where: { id: token.id } });
+      await tx.user.update({
+        where: { id: user.id },
+        data: { isActive: true, emailVerifiedAt: new Date() },
+      });
     });
 
     return { success: true, message: "Email berhasil diverifikasi. Akun Anda sudah aktif — silakan login." };
@@ -201,7 +220,8 @@ export async function verifyEmailOtp(
 //   KIRIM ULANG OTP (halaman publik /verify-email)
 export async function resendVerificationOtp(
   email: string,
-  turnstileToken?: string
+  turnstileToken?: string,
+  opts?: { skipTurnstile?: boolean }
 ) {
   try {
     const normalizedEmail = email.toLowerCase().trim();
@@ -209,8 +229,14 @@ export async function resendVerificationOtp(
     // HARDENING (24 Nov 2026): cek bot Turnstile SEBELUM rate limit —
     // endpoint ini mengirim email (target email-bombing). Kalau kunci
     // belum diisi, cek dilewati (fail open).
+    // FIX AUDIT (9 Des 2026, LOG-301): lihat verifyEmailOtp di atas —
+    // route API APK memakai skipTurnstile; rate limit (1x/menit +
+    // 5x/jam per email) tetap membatasi email-bombing.
     const ip = await getRequestIp();
-    if (!(await verifyTurnstileToken(turnstileToken, ip))) {
+    if (
+      !opts?.skipTurnstile &&
+      !(await verifyTurnstileToken(turnstileToken, ip))
+    ) {
       return { success: false, error: TURNSTILE_ERROR_MESSAGE };
     }
 

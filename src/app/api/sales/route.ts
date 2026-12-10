@@ -13,6 +13,7 @@ import {
   checkIdempotency,
   saveIdempotentWebResponse,
   replayIdempotentWebResponse,
+  releaseIdempotencyReservation,
 } from "@/lib/bot-idempotency";
 import { hasPermission } from "@/lib/utils/role";
 import { PaymentMethod, SaleStatus } from "@prisma/client";
@@ -110,6 +111,9 @@ export async function POST(request: NextRequest) {
     const result = await createSale(body, session);
 
     if (!result.success) {
+      // FIX AUDIT (9 Des 2026, LOG-307): lepas reservasi supaya retry
+      // dengan kunci + isi yang sama tidak terkunci 409 selama 5 menit.
+      if (idemKey) await releaseIdempotencyReservation(idemKey, "/api/sales", body);
       return errorResponse(result.error || "Gagal menyimpan transaksi.", 400);
     }
 

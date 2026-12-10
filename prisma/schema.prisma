@@ -319,6 +319,14 @@ model SaleItem {
   unitPrice  Decimal  @db.Decimal(15, 2)
   discount   Decimal  @default(0) @db.Decimal(15, 2)
   subtotal   Decimal  @db.Decimal(15, 2)
+  // FIX AUDIT (9 Des 2026, LOG-103/107): snapshot harga beli PER SATUAN
+  // JUAL saat transaksi dibuat (harga beli primer / conversionValue).
+  // Dulu laporan HPP memakai harga beli master SAAT INI — HPP penjualan
+  // lama ikut berubah tiap kali harga beli diedit, dan HPP penjualan
+  // eceran (Kg) salah skala bila fallback memakai harga primer.
+  // Baris lama (sebelum migrasi) bernilai 0 -> calcItemCogs memakai
+  // fallback harga master (lihat report.actions.ts).
+  buyPrice   Decimal  @default(0) @db.Decimal(15, 2)
   createdAt  DateTime @default(now())
   
   // Relations
@@ -782,6 +790,11 @@ model StoreSetting {
   debtEmailEnabled   Boolean @default(true)
   debtReminderDays   String  @default("3,7,30")
   debtEmailDaysBefore Int    @default(3)
+  // FIX AUDIT (9 Des 2026, LOG-410): saklar push utang jatuh tempo.
+  // Sebelumnya saklar email di atas TIDAK memengaruhi push sama sekali
+  // (push jalan tiap hari walau email dimatikan) dan tidak ada cara
+  // mematikannya dari UI. Default true (perilaku lama dipertahankan).
+  debtPushEnabled    Boolean @default(true)
   
   // Invoice Global Settings
   invoiceLayoutType       String   @default("STRUK_KECIL") // STRUK_KECIL, INVOICE_BESAR, SURAT_JALAN, FAKTUR_NCR

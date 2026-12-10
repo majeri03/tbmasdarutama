@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { requireMinimumRole, type AuthSession } from "../utils/role";
@@ -22,15 +23,24 @@ const salesmanSchema = z.object({
 
 export type SalesmanInput = z.infer<typeof salesmanSchema>;
 
-const salesmanSelect = {
+const salesmanSelect: Prisma.SalesmanSelect = {
   id: true,
   name: true,
   phone: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,
-  _count: { select: { sales: true } },
-} as const;
+  // FIX AUDIT (9 Des 2026, LOG-112): hitung hanya penjualan yang tidak
+  // batal/return — totalSales/totalFee sudah mengeluarkan keduanya
+  // (WEB-LOG-02), tapi salesCount ikut menghitung semuanya.
+  // JANGAN pakai `as const` di sini: `as const` membuat array notIn jadi
+  // readonly, dan tipe Prisma menolaknya (build Vercel PR #5 gagal).
+  // Dengan anotasi Prisma.SalesmanSelect, "CANCELLED"/"RETURN" dicek
+  // langsung sebagai anggota enum SaleStatus.
+  _count: {
+    select: { sales: { where: { status: { notIn: ["CANCELLED", "RETURN"] } } } },
+  },
+};
 
 function serializeSalesman(
   s: {
@@ -529,7 +539,11 @@ export async function getSalesmanDetail(id: string, externalSession?: AuthSessio
         0
       ),
       totalFee: rows.reduce((sum, r) => sum + r.feeAmount, 0),
-      salesCount: rows.length,
+      // FIX AUDIT (9 Des 2026, LOG-112): hanya penjualan yang tidak
+      // batal/return — sama seperti totalSales/totalFee di atas.
+      salesCount: rows.filter(
+        (r) => r.status !== "CANCELLED" && r.status !== "RETURN"
+      ).length,
     };
     return { success: true, data };
   } catch (error) {

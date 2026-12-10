@@ -113,22 +113,9 @@ export function paymentLabel(method: string): string {
   return PAYMENT_LABEL[method] ?? method;
 }
 
-/** "Rp 78.000" — format yang sama dengan template web. */
-export function formatRupiah(n: number): string {
-  const v = Number.isFinite(n) ? Math.round(n) : 0;
-  return "Rp " + v.toLocaleString("id-ID");
-}
-
-/** "29/11/2026" WITA — sama seperti template web. */
-export function formatDateWita(d: Date | string): string {
-  const date = typeof d === "string" ? new Date(d) : d;
-  return date.toLocaleDateString("id-ID", {
-    timeZone: "Asia/Makassar",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-}
+// FIX AUDIT (9 Des 2026, LOG-506/C-017): kanon di src/lib/pure/format-id.ts.
+export { formatRupiah } from "@/lib/pure/format-id";
+export { formatTanggalSingkatWita as formatDateWita } from "@/lib/pure/format-id";
 
 /** Nama toko untuk kop; kosong -> "Data toko belum diisi" (template web). */
 export function displayStoreName(store: BotInvoiceStore): string {

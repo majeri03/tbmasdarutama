@@ -1,6 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { revalidatePath } from "next/cache";
 import {
   stockAdjustmentSchema,
@@ -64,11 +65,12 @@ export async function getStockMovements(
     // Date range filter
     if (filters?.dateFrom || filters?.dateTo) {
       where.createdAt = {};
+      // FIX AUDIT (9 Des 2026, LOG-502): batas hari kalender WITA.
       if (filters.dateFrom) {
-        where.createdAt.gte = filters.dateFrom;
+        where.createdAt.gte = witaDayStartUtc(filters.dateFrom);
       }
       if (filters.dateTo) {
-        where.createdAt.lte = filters.dateTo;
+        where.createdAt.lte = witaDayEndUtc(filters.dateTo);
       }
     }
 

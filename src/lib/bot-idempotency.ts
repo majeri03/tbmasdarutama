@@ -144,6 +144,12 @@ export interface IdempotencyStore {
     status?: number;
     responseJson?: unknown;
   }): Promise<{ count: number }>;
+  /** Hapus reservasi TANPA snapshot (dipakai LOG-307, lihat bawah). */
+  deleteMany(args: {
+    key: string;
+    endpoint: string;
+    requestHash: string;
+  }): Promise<{ count: number }>;
 }
 
 const prismaIdempotencyStore: IdempotencyStore = {
@@ -183,6 +189,14 @@ const prismaIdempotencyStore: IdempotencyStore = {
       },
     });
   },
+  async deleteMany({ key, endpoint, requestHash }) {
+    return prisma.idempotencyKey.deleteMany({
+      // responseJson null mentah DITOLAK tipe Prisma (JsonNullableFilter):
+      // untuk "belum ada snapshot" (NULL database) harus Prisma.DbNull,
+      // bukan null dan bukan JsonNull (itu nilai JSON null, beda arti).
+      where: { key, endpoint, requestHash, responseJson: { equals: Prisma.DbNull } },
+    });
+  },
 };
 
 /**
@@ -220,7 +234,15 @@ export async function checkIdempotency(
           row = await readRow();
           if (!row) return { kind: "proceed" };
         } else {
-          console.error("[BOT_IDEMPOTENCY_CHECK_ERROR]", endpoint, error);
+          // FIX AUDIT (9 Des 2026, LOG-308): fail-open tetap dipertahankan
+          // (dedupe tidak boleh memblokir tulis saat DB bermasalah), tapi
+          // kegagalannya WAJIB terlihat menonjol di log — sebelumnya hanya
+          // console.error biasa yang mudah tenggelam di antara log lain.
+          console.error(
+            "[BOT_IDEMPOTENCY_FAIL_OPEN] cek idempotency gagal karena DB — dedupe NONAKTIF untuk request ini, tulis ganda MUNGKIN terjadi:",
+            endpoint,
+            error
+          );
           return { kind: "proceed" };
         }
       }
@@ -249,8 +271,48 @@ export async function checkIdempotency(
       body: row.responseJson,
     };
   } catch (error) {
-    console.error("[BOT_IDEMPOTENCY_CHECK_ERROR]", endpoint, error);
+    // FIX AUDIT (9 Des 2026, LOG-308): lihat di atas — fail-open yang
+    // terlihat di log, bukan diam-diam.
+    console.error(
+      "[BOT_IDEMPOTENCY_FAIL_OPEN] cek idempotency gagal karena DB — dedupe NONAKTIF untuk request ini, tulis ganda MUNGKIN terjadi:",
+      endpoint,
+      error
+    );
     return { kind: "proceed" };
+  }
+}
+
+/**
+ * FIX AUDIT (9 Des 2026, LOG-307) — lepas reservasi bila handler GAGAL.
+ *
+ * Masalah: `checkIdempotency` mereservasi kunci SEBELUM validasi isi,
+ * jadi body yang gagal validasi (400) meninggalkan reservasi tanpa
+ * snapshot — retry dengan kunci + isi yang sama (sudah diperbaiki)
+ * mendapat 409 "sedang diproses" sampai TTL 5 menit habis.
+ *
+ * Hapus HANYA baris reservasi tanpa snapshot yang hash-nya cocok
+ * (where `responseJson` = DbNull, alias NULL database): snapshot yang sudah
+ * tersimpan tidak pernah dihapus, jadi replay tetap aman. Aman dipanggil karena semua
+ * handler tulis memakai transaksi DB — gagal = tidak ada tulis yang
+ * bertahan, jadi melepas kunci tidak membuka celah tulis ganda.
+ * Route memanggil ini tepat saat handler mengembalikan
+ * `{ success: false }`, sebelum mengembalikan 400 ke client.
+ * Fail-open juga di sini: kalau hapusnya gagal, log saja.
+ */
+export async function releaseIdempotencyReservation(
+  key: string,
+  endpoint: string,
+  body: unknown,
+  store: IdempotencyStore = prismaIdempotencyStore
+): Promise<void> {
+  try {
+    await store.deleteMany({
+      key,
+      endpoint,
+      requestHash: hashIdempotencyPayload(body),
+    });
+  } catch (error) {
+    console.error("[BOT_IDEMPOTENCY_RELEASE_ERROR]", endpoint, error);
   }
 }
 

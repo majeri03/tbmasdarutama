@@ -25,7 +25,11 @@ export async function POST(request: NextRequest) {
       return errorResponse("Email wajib diisi.", 400);
     }
 
-    const result = await resendVerificationOtp(email);
+    const result = await resendVerificationOtp(email, undefined, {
+      // FIX AUDIT (9 Des 2026, LOG-301): lihat verify-email/route.ts —
+      // APK tidak mengirim token Turnstile.
+      skipTurnstile: true,
+    });
 
     if (!result.success) {
       return errorResponse(result.error || "Gagal mengirim ulang kode verifikasi.", 400);

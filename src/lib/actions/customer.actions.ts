@@ -469,11 +469,35 @@ export async function adjustCustomerPoints(
       if (customer.type === "UMUM") {
         throw new Error("Customer Umum tidak memiliki poin.");
       }
-      const nextPoints = Math.max(0, customer.points + delta);
-      return tx.customer.update({
+      // FIX AUDIT (9 Des 2026, LOG-305/602): penyesuaian poin ATOMIK —
+      // dulu baca poin lalu tulis hasil hitung (read-then-write), jadi
+      // dua penyesuaian bersamaan saling menimpa (satu hilang). Pola
+      // yang sama seperti adjustCustomerPoints di stock-units.ts:
+      // increment langsung untuk tambah; decrement bersyarat
+      // (points >= take) untuk kurang; bila saldo tidak cukup, nolkan.
+      const select = { id: true, name: true, type: true, points: true };
+      if (delta > 0) {
+        return tx.customer.update({
+          where: { id: customerId },
+          data: { points: { increment: delta } },
+          select,
+        });
+      }
+      const take = -delta;
+      const deducted = await tx.customer.updateMany({
+        where: { id: customerId, points: { gte: take } },
+        data: { points: { decrement: take } },
+      });
+      if (deducted.count === 0) {
+        return tx.customer.update({
+          where: { id: customerId },
+          data: { points: 0 },
+          select,
+        });
+      }
+      return tx.customer.findUniqueOrThrow({
         where: { id: customerId },
-        data: { points: nextPoints },
-        select: { id: true, name: true, type: true, points: true },
+        select,
       });
     });
 
@@ -490,9 +514,22 @@ export async function adjustCustomerPoints(
     if (error instanceof Error && error.message.startsWith("Unauthorized")) {
       return { success: false, error: error.message };
     }
+    // FIX AUDIT (9 Des 2026, LOG-510): jangan teruskan error.message
+    // mentah (bisa berisi pesan Prisma) — pola L24 seperti fungsi lain
+    // di file ini. Pesan bisnis ("Customer tidak ditemukan." /
+    // "Customer Umum tidak memiliki poin.") sudah dikembalikan sebagai
+    // error throw yang ditangkap di sini — bedakan: pesan itu aman
+    // tampil karena ditulis manual di action, bukan dari Prisma.
+    if (
+      error instanceof Error &&
+      (error.message === "Customer tidak ditemukan." ||
+        error.message === "Customer Umum tidak memiliki poin.")
+    ) {
+      return { success: false, error: error.message };
+    }
     return {
       success: false,
-      error: error instanceof Error ? error.message : "Gagal menyesuaikan poin customer.",
+      error: "Gagal menyesuaikan poin customer.",
     };
   }
 }

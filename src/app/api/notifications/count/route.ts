@@ -3,6 +3,8 @@ import { getAuthenticatedUser } from '@/lib/utils/api';
 import { hasMinimumRole } from '@/lib/utils/role';
 import prisma from '@/lib/prisma';
 import { Prisma, Role } from '@prisma/client';
+// FIX AUDIT (9 Des 2026, LOG-403/411): hari WITA, bukan tengah malam server.
+import { witaDayStartUtc, witaTomorrowStartUtc } from '@/lib/pure/wita-days';
 
 /**
  * GET /api/notifications/count
@@ -21,27 +23,44 @@ export async function GET() {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    // FIX AUDIT (9 Des 2026, LOG-411): todayStart = awal hari WITA
+    // (dulu tengah malam zona server = 08:00 WITA, jadi penjualan
+    // 00:00–08:00 WITA tidak terhitung sebagai "hari ini").
+    const todayStart = witaDayStartUtc(new Date());
+    // Batas "jatuh tempo" yang sama seperti cron (LOG-403): awal hari
+    // WITA berikutnya — utang yang jatuh tempo hari ini sudah terhitung.
+    const overdueCutoff = witaTomorrowStartUtc(new Date());
 
     if (hasMinimumRole(session, 'ADMIN')) {
       // NOTE (Nov 2026): hitungan WaOrder DIHAPUS — endpoint WA order & bot
       // dihapus atas permintaan pemilik. Field `waOrders` dipertahankan = 0
       // supaya APK lama yang membaca field ini tidak error.
-      const [deliveriesPending, overdueDebts, todayOrders] = await Promise.all([
+      const [deliveriesPending, overdueCustomer, overdueSupplier, todayOrders] = await Promise.all([
         prisma.deliveryOrder.count({
           where: { status: 'PENDING' }
         }),
+        // FIX AUDIT (9 Des 2026, LOG-411): hanya sisa > 0 yang dihitung
+        // (dulu baris sisa 0 tapi status masih UNPAID ikut terhitung),
+        // dan utang SUPPLIER ikut dihitung (dulu hanya piutang).
         prisma.customerDebt.count({
           where: {
             status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] },
-            dueDate: { lt: new Date() }
+            remainingDebt: { gt: 0 },
+            dueDate: { lt: overdueCutoff }
+          }
+        }),
+        prisma.supplierDebt.count({
+          where: {
+            status: { in: ['UNPAID', 'PARTIAL', 'OVERDUE'] },
+            remainingDebt: { gt: 0 },
+            dueDate: { lt: overdueCutoff }
           }
         }),
         prisma.sale.count({
           where: { createdAt: { gte: todayStart } }
         })
       ]);
+      const overdueDebts = overdueCustomer + overdueSupplier;
 
       const totalUnread = deliveriesPending + overdueDebts;
 

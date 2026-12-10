@@ -16,6 +16,7 @@ import {
   checkIdempotency,
   saveIdempotentWebResponse,
   replayIdempotentWebResponse,
+  releaseIdempotencyReservation,
 } from "@/lib/bot-idempotency";
 import { hasPermission } from "@/lib/utils/role";
 import { MovementType } from "@prisma/client";
@@ -123,6 +124,8 @@ export async function POST(request: NextRequest) {
     const result = await createStockAdjustment(body);
 
     if (!result.success) {
+      // FIX AUDIT (9 Des 2026, LOG-307): lepas reservasi (lihat /api/sales).
+      if (idemKey) await releaseIdempotencyReservation(idemKey, "/api/stocks", body);
       return errorResponse(result.error || "Gagal melakukan penyesuaian stok.", 400);
     }
 

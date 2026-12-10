@@ -29,7 +29,12 @@ export async function POST(request: NextRequest) {
       return errorResponse("Email dan kode OTP wajib diisi.", 400);
     }
 
-    const result = await verifyEmailOtp(email, otp);
+    const result = await verifyEmailOtp(email, otp, undefined, {
+      // FIX AUDIT (9 Des 2026, LOG-301): APK tidak bisa menyelesaikan
+      // widget Turnstile dan tidak mengirim token — tanpa ini, OTP APK
+      // selalu gagal di production. Rate limit tetap di dalam action.
+      skipTurnstile: true,
+    });
 
     if (!result.success) {
       return errorResponse(result.error || "Kode tidak valid atau sudah kedaluwarsa", 400);

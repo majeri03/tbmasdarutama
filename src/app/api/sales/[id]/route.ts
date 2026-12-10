@@ -9,6 +9,13 @@ import {
 } from "@/lib/utils/api";
 import { getSaleById, updateSale } from "@/lib/actions/sale.actions";
 import { hasPermission } from "@/lib/utils/role";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotentWebResponse,
+  replayIdempotentWebResponse,
+  releaseIdempotencyReservation,
+} from "@/lib/bot-idempotency";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -54,10 +61,43 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     const { id } = await context.params;
     const body = await request.json();
 
+    // FIX AUDIT (9 Des 2026, LOG-310): dedupe server — retry edit yang
+    // sama membuat stok/kas/poin berubah dua kali (updateSale tidak
+    // idempotent sendiri). Endpoint mencakup id sale.
+    const idemKey = getIdempotencyKey(request, body);
+    const endpoint = `/api/sales/${id}`;
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, endpoint, body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentWebResponse(idem);
+    if (idem?.kind === "conflict")
+      return errorResponse(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return errorResponse(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+
     const result = await updateSale(id, body, session);
 
     if (!result.success) {
+      // FIX AUDIT (9 Des 2026, LOG-307): lepas reservasi (lihat /api/sales).
+      if (idemKey) await releaseIdempotencyReservation(idemKey, endpoint, body);
       return errorResponse(result.error || "Gagal mengedit transaksi", 400);
+    }
+
+    if (idemKey) {
+      await saveIdempotentWebResponse(
+        idemKey,
+        endpoint,
+        body,
+        200,
+        result.data,
+        result.message
+      );
     }
 
     return successResponse(result.data, result.message);

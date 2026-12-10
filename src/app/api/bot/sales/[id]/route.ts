@@ -575,8 +575,11 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     // Prefix penjualan otomatis Surat Jalan dipertahankan (cermin web).
     // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
     const isAutoSaleEdit = existing.origin === "AUTO_DO";
+    // FIX AUDIT (9 Des 2026, LOG-501): notes nullable — `notes!` pada
+    // null melempar TypeError SEBELUM `?.` bekerja (cermin web sudah
+    // aman pakai `?.`). Edit sale AUTO_DO dengan notes NULL crash 500.
     const autoSalePrefix = isAutoSaleEdit
-      ? (existing.notes!.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ??
+      ? (existing.notes?.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ??
         "Auto-Invoice DO: ")
       : "";
     const finalNotes = !isAutoSaleEdit
@@ -775,13 +778,27 @@ export async function PUT(request: NextRequest, context: RouteContext) {
 
             // FIX AUDIT (7 Des 2026, WEB-LOG-06): sesuaikan kas dengan
             // total/metode baru (cermin updateSale web).
+            // FIX AUDIT (9 Des 2026, LOG-202/203): bagian kasir = total
+            // sudah dibayar − cicilan lewat menu utang (DebtPayment).
+            // Rumus lama (effectivePaid − preservedPaid) salah karena
+            // preservedPaid sudah termasuk uang muka kasir.
+            const installmentsPaid = existingDebt
+              ? Number(
+                  (
+                    await tx.debtPayment.aggregate({
+                      where: { customerDebtId: existingDebt.id },
+                      _sum: { amount: true },
+                    })
+                  )._sum.amount ?? 0
+                )
+              : 0;
             await adjustSaleCashMovement(tx, {
               invoiceNumber: existing.invoiceNumber,
               saleId: id,
               newCashInAmount:
                 newPaymentMethod === PaymentMethod.CREDIT
-                  ? effectivePaid - preservedPaid
-                  : totals.grandTotal,
+                  ? effectivePaid - installmentsPaid
+                  : totals.grandTotal - installmentsPaid,
               userId: actorId,
             });
 

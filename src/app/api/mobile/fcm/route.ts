@@ -19,6 +19,12 @@ try {
   console.warn("[FCM] Firebase Admin SDK tidak dikonfigurasi — notifikasi push dinonaktifkan:", e);
 }
 
+/**
+ * FIX AUDIT (9 Des 2026, LOG-412): helper ini mengembalikan HASIL kirim
+ * ({ ok, error? }) — dulu void: Firebase tidak siap / kirim gagal hanya
+ * dicatat di log, dan POST tetap menjawab { success: true } padahal tidak
+ * ada yang terkirim.
+ */
 export async function sendToToken({
   token,
   title,
@@ -29,8 +35,8 @@ export async function sendToToken({
   title: string;
   body: string;
   data?: Record<string, string>;
-}) {
-  if (!firebaseReady) return;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!firebaseReady) return { ok: false, error: "Firebase (FCM) belum dikonfigurasi di server" };
   try {
     await admin.messaging().send({
       token,
@@ -45,8 +51,10 @@ export async function sendToToken({
         },
       },
     });
+    return { ok: true };
   } catch (e) {
     console.error("[FCM] sendToToken error:", e);
+    return { ok: false, error: e instanceof Error ? e.message : "Gagal mengirim push" };
   }
 }
 
@@ -60,8 +68,8 @@ export async function sendToTopic({
   title: string;
   body: string;
   data?: Record<string, string>;
-}) {
-  if (!firebaseReady) return;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!firebaseReady) return { ok: false, error: "Firebase (FCM) belum dikonfigurasi di server" };
   try {
     await admin.messaging().send({
       topic,
@@ -75,11 +83,21 @@ export async function sendToTopic({
         },
       },
     });
+    return { ok: true };
   } catch (e) {
     console.error("[FCM] sendToTopic error:", e);
+    return { ok: false, error: e instanceof Error ? e.message : "Gagal mengirim push" };
   }
 }
 
+// DEAD CODE (audit 9 Des 2026, LOG-413): fungsi ini + objek `Notif` di
+// bawah TIDAK PERNAH dipanggil dari mana pun di repo web — satu-satunya
+// jalur push yang hidup adalah NotificationService.send. JANGAN dipakai:
+// notifyByRole memetakan semua role non-admin ke topik "driver" (KASIR
+// pun dikirimi topik driver). Kalau butuh kirim push baru, pakai
+// NotificationService.send supaya dedup + role + log-nya konsisten.
+// Dibiarkan di sini (bukan dihapus) supaya impor lama tidak rusak;
+// hapus seluruh blok ini bila sudah yakin tidak ada pemanggil di luar repo.
 export async function notifyByRole({
   role,
   title,
@@ -218,6 +236,12 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  await sendToTopic({ topic, title, body, data: safeData });
+  const sent = await sendToTopic({ topic, title, body, data: safeData });
+  if (!sent.ok) {
+    return NextResponse.json(
+      { success: false, error: `Push tidak terkirim: ${sent.error ?? "tidak diketahui"}` },
+      { status: 502 }
+    );
+  }
   return NextResponse.json({ success: true });
 }

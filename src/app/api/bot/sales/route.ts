@@ -24,6 +24,7 @@ import {
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
 import { pointsEarnedForSale } from "@/lib/pure/points";
+import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { nextInvoiceNumber } from "@/lib/pure/invoice-number";
 import {
   getIdempotencyKey,
@@ -346,16 +347,15 @@ function buildSearchWhere(search: string): Prisma.SaleWhereInput {
   };
 }
 
+// FIX AUDIT (9 Des 2026, LOG-504): batas hari kalender WITA, bukan zona
+// server — cermin sale.actions.ts. Dulu daftar bot vs laporan (WITA)
+// tidak cocok untuk transaksi 00:00–07:59 WITA.
 function startOfDay(d: Date): Date {
-  const out = new Date(d);
-  out.setHours(0, 0, 0, 0);
-  return out;
+  return witaDayStartUtc(d);
 }
 
 function endOfDay(d: Date): Date {
-  const out = new Date(d);
-  out.setHours(23, 59, 59, 999);
-  return out;
+  return witaDayEndUtc(d);
 }
 
 /**
@@ -521,7 +521,7 @@ export async function POST(request: NextRequest) {
     // W1 (v2.9.4) — idempotency: retry dengan kunci + isi yang sama
     // mengembalikan snapshot sukses tanpa menulis lagi; kunci yang
     // sama dengan isi beda ditolak 409. Tanpa header -> lanjut normal.
-    const idemKey = getIdempotencyKey(request);
+    const idemKey = getIdempotencyKey(request, body);
     const idem = idemKey
       ? await checkIdempotency(idemKey, "/api/bot/sales", body)
       : null;
@@ -717,6 +717,7 @@ export async function POST(request: NextRequest) {
                     : SaleStatus.COMPLETED,
                 notes: notes || "POS Transaction",
                 saleItems: {
+                  // FIX AUDIT (9 Des 2026, LOG-103): snapshot HPP.
                   create: prepared.lines.map((item) => ({
                     productId: item.productId,
                     unitId: item.unitId,
@@ -724,6 +725,7 @@ export async function POST(request: NextRequest) {
                     unitPrice: item.unitPrice,
                     discount: item.discount,
                     subtotal: item.subtotal,
+                    buyPrice: item.buyPrice,
                   })),
                 },
               },

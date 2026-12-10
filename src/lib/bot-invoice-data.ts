@@ -116,11 +116,15 @@ export async function loadBotInvoice(
           }
         : null,
       cashierName: sale.cashier?.name ?? "",
+      // FIX AUDIT (9 Des 2026, LOG-702): guard relasi — produk/unit
+      // yang dihapus paksa langsung di DB tidak boleh membuat invoice
+      // bot 500 (hapus normal sudah diblokir FK/soft-delete, tapi jalur
+      // ini satu-satunya di invoice bot tanpa guard).
       items: sale.saleItems.map((item) => ({
-        name: item.product.name,
-        code: item.product.code,
+        name: item.product?.name ?? "(Produk dihapus)",
+        code: item.product?.code ?? "-",
         quantity: item.quantity,
-        unitName: item.unit.name,
+        unitName: item.unit?.name ?? "Unit",
         unitPrice: toNum(item.unitPrice) ?? 0,
         discount: toNum(item.discount) ?? 0,
         subtotal: toNum(item.subtotal) ?? 0,

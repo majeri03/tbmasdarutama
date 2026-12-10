@@ -2,6 +2,16 @@ import { Expo, ExpoPushMessage, ExpoPushTicket } from 'expo-server-sdk';
 import prisma from '@/lib/prisma';
 import { DebtStatus, NotificationType, Prisma, Role } from '@prisma/client';
 import { sendEmail, generateDebtDueEmail, type DebtDueEmailRow } from '@/lib/utils/email';
+import { isUniqueViolation } from '@/lib/utils/stock-units';
+// FIX AUDIT (9 Des 2026, LOG-403): SATU definisi "jatuh tempo" (hari
+// kalender WITA) untuk semua jalur — lihat src/lib/pure/wita-days.ts.
+import {
+  WITA_OFFSET_MS,
+  witaDayNumber,
+  witaDayStartUtc,
+  witaTomorrowStartUtc,
+  witaDateLabel,
+} from '@/lib/pure/wita-days';
 
 const expo = new Expo();
 
@@ -16,10 +26,43 @@ export interface SendNotificationOptions {
   channelId?: string;
   /** Kunci dedup lintas jalur (push vs polling vs lokal), mis. `sale-<id>`. */
   dedupKey?: string;
+  /**
+   * FIX AUDIT (9 Des 2026, LOG-407): id baris NOTIFIKASI yang
+   * deterministik (mis. `debt-due:<debtId>:<tanggal-WITA>`). Dua pemicu
+   * bersamaan yang membuat baris yang sama -> yang kedua mendapat
+   * P2002 dan dianggap duplikat, bukan push ganda. Tanpa ini dedup
+   * check-then-create bisa lolos berdua.
+   */
+  dedupId?: string;
+}
+
+/** Hasil pengiriman push (FIX AUDIT 9 Des 2026, LOG-406). */
+export interface SendNotificationResult {
+  /** Jumlah perangkat yang menerima tiket sukses dari Expo. */
+  delivered: number;
+  /** Jumlah perangkat yang gagal (tiket error / chunk error). */
+  failed: number;
+  /** Jumlah perangkat yang dicoba dikirimi (token valid). */
+  attempted: number;
+  /** True bila baris ini sudah dibuat pemicu lain yang bersamaan (LOG-407). */
+  duplicate: boolean;
+  /** Id baris Notification yang dibuat (undefined bila duplikat). */
+  notificationId?: string;
 }
 
 export class NotificationService {
-  static async send(options: SendNotificationOptions): Promise<void> {
+  /**
+   * FIX AUDIT (9 Des 2026, LOG-406): mengembalikan HASIL kirim
+   * (delivered/failed/attempted), bukan void — pemanggil (cron)
+   * menghitung hanya push yang benar-benar terkirim, dan kegagalan
+   * total tidak lagi dilaporkan sebagai "dikirim".
+   * FIX AUDIT (9 Des 2026, LOG-407): bila `dedupId` diisi, baris dibuat
+   * dengan id deterministik itu — pemicu bersamaan kedua mendapat
+   * P2002 dan dikembalikan sebagai duplicate (bukan push ganda).
+   * FIX AUDIT (9 Des 2026, LOG-418): badge = jumlah belum dibaca
+   * pemilik token itu (bukan hardcode 1).
+   */
+  static async send(options: SendNotificationOptions): Promise<SendNotificationResult> {
     try {
       // PENTEST FIX (22 Nov 2026, L15): notifikasi personal (userId)
       // tidak boleh membawa role — kalau keduanya terisi, baris itu
@@ -32,98 +75,156 @@ export class NotificationService {
         );
       }
 
-      // 1. Simpan ke database
-      const saved = await prisma.notification.create({
-        data: {
-          userId: options.userId ?? null,
-          role: effectiveRole,
-          title: options.title,
-          body: options.body,
-          type: options.type,
-          screen: options.screen ?? null,
-          params: (options.params as Prisma.InputJsonValue) ?? undefined,
-          isRead: false,
-        },
-      });
+      // 1. Simpan ke database (id deterministik bila dedupId diisi).
+      let saved: { id: string };
+      try {
+        saved = await prisma.notification.create({
+          data: {
+            ...(options.dedupId ? { id: options.dedupId } : {}),
+            userId: options.userId ?? null,
+            role: effectiveRole,
+            title: options.title,
+            body: options.body,
+            type: options.type,
+            screen: options.screen ?? null,
+            params: (options.params as Prisma.InputJsonValue) ?? undefined,
+            isRead: false,
+          },
+          select: { id: true },
+        });
+      } catch (err) {
+        if (options.dedupId && isUniqueViolation(err)) {
+          // Pemicu lain yang bersamaan sudah membuat baris ini — bukan
+          // error, tapi duplikat yang berhasil dicegah (LOG-407).
+          return { delivered: 0, failed: 0, attempted: 0, duplicate: true };
+        }
+        throw err;
+      }
 
-      // 2. Query target tokens
-      let tokens: string[] = [];
+      // 2. Query target tokens + pemiliknya (untuk badge per user).
+      // tokenOwner: token -> { userId, role }.
+      const tokenOwner = new Map<string, { userId: string; role: Role }>();
 
       if (options.userId) {
         const devs = await prisma.deviceToken.findMany({
           where: { userId: options.userId },
-          select: { token: true },
+          select: { token: true, userId: true },
         });
-        tokens = devs.map((d) => d.token);
-
         const u = await prisma.user.findUnique({
           where: { id: options.userId },
-          select: { expoPushToken: true },
+          select: { id: true, role: true, expoPushToken: true },
         });
-        if (u?.expoPushToken && !tokens.includes(u.expoPushToken)) tokens.push(u.expoPushToken);
+        for (const d of devs) {
+          if (u) tokenOwner.set(d.token, { userId: d.userId, role: u.role as Role });
+        }
+        if (u?.expoPushToken && !tokenOwner.has(u.expoPushToken)) {
+          tokenOwner.set(u.expoPushToken, { userId: u.id, role: u.role as Role });
+        }
       } else {
         const targetRoles: Role[] = options.role
           ? (options.role === 'ADMIN' ? ['SUPER_ADMIN', 'ADMIN', 'KASIR'] : [options.role, 'SUPER_ADMIN'])
           : ['SUPER_ADMIN', 'ADMIN', 'KASIR'];
         const devs = await prisma.deviceToken.findMany({
           where: { user: { role: { in: targetRoles }, isActive: true } },
-          select: { token: true },
+          select: { token: true, userId: true, user: { select: { role: true } } },
         });
-        tokens = devs.map((d) => d.token);
+        for (const d of devs) {
+          tokenOwner.set(d.token, { userId: d.userId, role: d.user.role as Role });
+        }
 
         const users = await prisma.user.findMany({
           where: { role: { in: targetRoles }, isActive: true, expoPushToken: { not: null } },
-          select: { expoPushToken: true },
+          select: { id: true, role: true, expoPushToken: true },
         });
         for (const u of users) {
-          if (u.expoPushToken && !tokens.includes(u.expoPushToken)) tokens.push(u.expoPushToken);
+          if (u.expoPushToken && !tokenOwner.has(u.expoPushToken)) {
+            tokenOwner.set(u.expoPushToken, { userId: u.id, role: u.role as Role });
+          }
         }
       }
 
-      const validTokens = tokens.filter((t) => Expo.isExpoPushToken(t));
+      const validTokens = [...tokenOwner.keys()].filter((t) => Expo.isExpoPushToken(t));
       if (validTokens.length === 0) {
         // FIX (Nov 2026): sebelumnya diam-diam return di sini, jadi notifikasi
         // tersimpan di DB tapi tidak ada push — dan tidak ada jejak di log.
         // Sekarang dicatat supaya ketahuan kalau token HP belum terdaftar.
+        // Baris tetap DISIMPAN (jadi masih terbaca di lonceng web) — hanya
+        // hitungan "terkirim" yang 0 (LOG-406).
         console.warn(
-          `[NotificationService] TIDAK ADA TOKEN VALID untuk "${options.title}" (type=${options.type}, role=${options.role ?? '-'}, userId=${options.userId ?? '-'}, total token di DB=${tokens.length}). Push TIDAK dikirim, hanya tersimpan di DB. Cek: APK sudah login & izinkan notifikasi? Token sudah masuk tabel device_tokens?`,
+          `[NotificationService] TIDAK ADA TOKEN VALID untuk "${options.title}" (type=${options.type}, role=${options.role ?? '-'}, userId=${options.userId ?? '-'}, total token di DB=${tokenOwner.size}). Push TIDAK dikirim, hanya tersimpan di DB. Cek: APK sudah login & izinkan notifikasi? Token sudah masuk tabel device_tokens?`,
         );
-        return;
+        return { delivered: 0, failed: 0, attempted: 0, duplicate: false, notificationId: saved.id };
       }
 
-      // 3. Bangun payload pesan
-      const messages: ExpoPushMessage[] = validTokens.map((token) => ({
-        to: token,
-        sound: 'masdar_utama.mp3',
-        title: options.title,
-        body: options.body,
-        data: {
-          id: saved.id,
-          type: options.type,
-          screen: options.screen ?? 'NotificationCenter',
-          params: options.params ?? {},
-          ...(options.dedupKey ? { dedupKey: options.dedupKey } : {}),
-        },
-        channelId: options.channelId ?? 'masdar_channel_v3',
-        priority: 'high',
-        badge: 1,
-      }));
+      // 3. Badge per pemilik = jumlah notifikasi belum dibaca miliknya
+      // (scope sama seperti GET /api/notifications). Baris yang baru
+      // dibuat sudah terhitung karena dibuat di langkah 1.
+      const badgeByUser = new Map<string, number>();
+      for (const owner of new Set([...tokenOwner.values()].map((o) => o.userId))) {
+        const ownerRole = [...tokenOwner.values()].find((o) => o.userId === owner)?.role;
+        if (!ownerRole) continue;
+        try {
+          const count = await prisma.notification.count({
+            where: {
+              OR: [
+                { userId: owner },
+                { role: ownerRole },
+                { role: null },
+                ...(ownerRole === 'SUPER_ADMIN' ? [{ role: 'ADMIN' as Role }] : []),
+              ],
+              isRead: false,
+            },
+          });
+          badgeByUser.set(owner, count);
+        } catch {
+          // Badge gagal dihitung -> kirim tanpa badge (jangan gagalkan push).
+        }
+      }
 
-      // 4. Batching & pengiriman
+      // 4. Bangun payload pesan
+      const messages: ExpoPushMessage[] = validTokens.map((token) => {
+        const owner = tokenOwner.get(token);
+        const badge = owner ? badgeByUser.get(owner.userId) : undefined;
+        return {
+          to: token,
+          sound: 'masdar_utama.mp3',
+          title: options.title,
+          body: options.body,
+          data: {
+            id: saved.id,
+            type: options.type,
+            screen: options.screen ?? 'NotificationCenter',
+            params: options.params ?? {},
+            ...(options.dedupKey ? { dedupKey: options.dedupKey } : {}),
+          },
+          channelId: options.channelId ?? 'masdar_channel_v3',
+          priority: 'high',
+          ...(badge !== undefined ? { badge } : {}),
+        };
+      });
+
+      // 5. Batching & pengiriman — hitung tiket sukses/gagal (LOG-406).
+      let delivered = 0;
+      let failed = 0;
       const chunks = expo.chunkPushNotifications(messages);
       for (const chunk of chunks) {
         try {
           const tickets: ExpoPushTicket[] = await expo.sendPushNotificationsAsync(chunk);
           for (let i = 0; i < tickets.length; i++) {
             const ticket = tickets[i];
-            if (ticket.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') {
+            if (ticket.status === 'ok') {
+              delivered++;
+              continue;
+            }
+            failed++;
+            if (ticket.details?.error === 'DeviceNotRegistered') {
               const msg = chunk[i];
               const deadToken = typeof msg.to === 'string' ? msg.to : (Array.isArray(msg.to) ? msg.to[0] : null);
               if (deadToken && typeof deadToken === 'string') {
                 await prisma.deviceToken.deleteMany({ where: { token: deadToken } }).catch(() => {});
                 await prisma.user.updateMany({ where: { expoPushToken: deadToken }, data: { expoPushToken: null } }).catch(() => {});
               }
-            } else if (ticket.status === 'error') {
+            } else {
               // FIX (Nov 2026): error push selain DeviceNotRegistered sebelumnya
               // diabaikan begitu saja. Sekarang dicatat, mis. FCM belum
               // dikonfigurasi di Expo / token tidak valid.
@@ -131,11 +232,26 @@ export class NotificationService {
             }
           }
         } catch (e) {
+          // Seluruh chunk gagal (mis. Expo down) — semua tiket di chunk
+          // itu dihitung gagal supaya tidak dilaporkan "terkirim".
+          failed += chunk.length;
           console.error('[NotificationService] Push chunk error:', e);
         }
       }
+
+      // Gagal total padahal token dicoba: hapus baris supaya dedup 24 jam
+      // tidak memblokir percobaan ulang (cron/manual berikutnya) — push
+      // yang tidak pernah sampai tidak boleh mengunci hari itu (LOG-406).
+      // Bila tidak ada token sama sekali (langkah 2), baris dipertahankan
+      // supaya tetap terbaca di lonceng web.
+      if (delivered === 0 && failed > 0) {
+        await prisma.notification.delete({ where: { id: saved.id } }).catch(() => {});
+        return { delivered: 0, failed, attempted: validTokens.length, duplicate: false };
+      }
+      return { delivered, failed, attempted: validTokens.length, duplicate: false, notificationId: saved.id };
     } catch (err) {
       console.error('[NotificationService] Error dispatching notification:', err);
+      return { delivered: 0, failed: 0, attempted: 0, duplicate: false };
     }
   }
 
@@ -243,21 +359,72 @@ export class NotificationService {
     return !!existing;
   }
 
-  /** Hutang/piutang jatuh tempo. Return false kalau sudah dikirim <24 jam lalu. */
-  static async onDebtOverdue(customerName: string, amount: number): Promise<boolean> {
+  /** Tanggal WITA hari ini "2026-12-09" — bagian dari id dedup (LOG-407). */
+  private static witaDateString(d: Date): string {
+    return new Date(d.getTime() + WITA_OFFSET_MS).toISOString().slice(0, 10);
+  }
+
+  /**
+   * Piutang pelanggan jatuh tempo. Return true hanya bila push
+   * benar-benar terkirim ke minimal 1 perangkat (LOG-406).
+   * FIX AUDIT (9 Des 2026, LOG-405): body membawa nomor utang, jadi dua
+   * utang pelanggan yang sama + sisa yang sama tidak lagi bertabrakan
+   * di dedup. Params membawa debtId/debtNumber/kind supaya ketukan
+   * membuka layar yang benar + terfilter (LOG-409).
+   */
+  static async onDebtOverdue(
+    customerName: string,
+    amount: number,
+    debtId?: string,
+    debtNumber?: string,
+  ): Promise<boolean> {
     const title = '⚠️ Piutang Jatuh Tempo';
-    const body = `${customerName} — Sisa Rp ${Number(amount).toLocaleString('id-ID')}`;
+    const body = debtNumber
+      ? `${customerName} — ${debtNumber} — Sisa Rp ${Number(amount).toLocaleString('id-ID')}`
+      : `${customerName} — Sisa Rp ${Number(amount).toLocaleString('id-ID')}`;
     if (await this.alreadyNotifiedRecently('DEBT_DUE', title, body)) return false;
-    await this.send({
+    const result = await this.send({
       role: 'ADMIN',
       title,
       body,
       type: 'DEBT_DUE',
       screen: 'Debt',
-      params: { customerName },
+      params: { customerName, debtId: debtId ?? null, debtNumber: debtNumber ?? null, kind: 'customer' },
       channelId: 'masdar_channel_v3',
+      // Id deterministik per utang per hari WITA (LOG-407).
+      dedupId: debtId ? `debt-due:${debtId}:${this.witaDateString(new Date())}` : undefined,
     });
-    return true;
+    return !result.duplicate && result.delivered > 0;
+  }
+
+  /**
+   * Utang SUPPLIER jatuh tempo — cermin onDebtOverdue.
+   * FIX AUDIT (9 Des 2026, LOG-401): sebelumnya utang supplier TIDAK
+   * PERNAH dapat push (hanya email). Sekarang di-push sama seperti
+   * piutang, dengan judul/body/params sendiri supaya tidak tertukar.
+   */
+  static async onSupplierDebtOverdue(
+    supplierName: string,
+    amount: number,
+    debtId?: string,
+    debtNumber?: string,
+  ): Promise<boolean> {
+    const title = '⚠️ Utang Supplier Jatuh Tempo';
+    const body = debtNumber
+      ? `${supplierName} — ${debtNumber} — Sisa Rp ${Number(amount).toLocaleString('id-ID')}`
+      : `${supplierName} — Sisa Rp ${Number(amount).toLocaleString('id-ID')}`;
+    if (await this.alreadyNotifiedRecently('DEBT_DUE', title, body)) return false;
+    const result = await this.send({
+      role: 'ADMIN',
+      title,
+      body,
+      type: 'DEBT_DUE',
+      screen: 'Debt',
+      params: { supplierName, debtId: debtId ?? null, debtNumber: debtNumber ?? null, kind: 'supplier' },
+      channelId: 'masdar_channel_v3',
+      dedupId: debtId ? `debt-due:${debtId}:${this.witaDateString(new Date())}` : undefined,
+    });
+    return !result.duplicate && result.delivered > 0;
   }
 
   /** Stok di bawah minimum. Return false kalau sudah dikirim <24 jam lalu. */
@@ -269,7 +436,9 @@ export class NotificationService {
     const title = '📉 Stok Rendah!';
     const body = `${productName} tersisa ${currentStock} (min. ${minStock}). Segera lakukan pembelian.`;
     if (await this.alreadyNotifiedRecently('LOW_STOCK', title, body)) return false;
-    await this.send({
+    // FIX AUDIT (9 Des 2026, LOG-406/407): true hanya bila benar-benar
+    // terkirim; id deterministik per produk per hari WITA.
+    const result = await this.send({
       role: 'ADMIN',
       title,
       body,
@@ -277,8 +446,9 @@ export class NotificationService {
       screen: 'Products',
       params: { productId, productName },
       channelId: 'masdar_channel_v3',
+      dedupId: `low-stock:${productId}:${this.witaDateString(new Date())}`,
     });
-    return true;
+    return !result.duplicate && result.delivered > 0;
   }
 
   /** Cek stok rendah hanya untuk produk yang baru terjual (dipanggil setelah POS). */
@@ -307,27 +477,64 @@ export class NotificationService {
     // hutang / 200 produk. Hutang ke-51+ sebelumnya tidak pernah
     // ternotifikasi pada run itu. Dedup 24 jam di onDebtOverdue /
     // onLowStock tetap membatasi spam.
+    //
+    // FIX AUDIT (9 Des 2026, LOG-403): batas "jatuh tempo" adalah hari
+    // kalender WITA, bukan instan — utang jatuh tempo PADA hari ini
+    // (WITA) sudah diingatkan hari ini juga: dueDate < awal hari WITA
+    // berikutnya. Dulu `dueDate < now` membuat utang yang dibuat siang
+    // baru di-push besok, sementara email sudah menyebutnya jatuh tempo
+    // hari ini.
+    // FIX AUDIT (9 Des 2026, LOG-410): push utang bisa dimatikan dari
+    // Pengaturan (debtPushEnabled, default true). Kalau mati, loop utang
+    // dilewati — loop stok rendah tetap jalan (pengaturan terpisah).
+    // FIX AUDIT (9 Des 2026, LOG-401): utang SUPPLIER ikut di-push.
+    // FIX AUDIT (9 Des 2026, LOG-406): debtSent menghitung push yang
+    // benar-benar terkirim (onDebtOverdue true hanya bila delivered > 0).
+    const pushCutoff = witaTomorrowStartUtc(new Date());
+    const debtWhere = {
+      dueDate: { lt: pushCutoff },
+      remainingDebt: { gt: 0 },
+      status: { in: [DebtStatus.UNPAID, DebtStatus.PARTIAL, DebtStatus.OVERDUE] },
+    };
     let debtSent = 0;
+    const setting = await prisma.storeSetting.findFirst({ select: { debtPushEnabled: true } });
+    const debtPushEnabled = setting?.debtPushEnabled ?? true;
     const DEBT_PAGE = 50;
-    let debtSkip = 0;
-    for (;;) {
-      const page = await prisma.customerDebt.findMany({
-        where: {
-          dueDate: { lt: new Date() },
-          remainingDebt: { gt: 0 },
-          status: { in: [DebtStatus.UNPAID, DebtStatus.PARTIAL, DebtStatus.OVERDUE] },
-        },
-        include: { customer: { select: { name: true } } },
-        orderBy: { dueDate: 'asc' },
-        take: DEBT_PAGE,
-        skip: debtSkip,
-      });
-      if (page.length === 0) break;
-      for (const d of page) {
-        if (await this.onDebtOverdue(d.customer?.name ?? 'Pelanggan', Number(d.remainingDebt))) debtSent++;
+    if (debtPushEnabled) {
+      let debtSkip = 0;
+      for (;;) {
+        const page = await prisma.customerDebt.findMany({
+          where: debtWhere,
+          include: { customer: { select: { name: true } } },
+          orderBy: { dueDate: 'asc' },
+          take: DEBT_PAGE,
+          skip: debtSkip,
+        });
+        if (page.length === 0) break;
+        for (const d of page) {
+          if (await this.onDebtOverdue(d.customer?.name ?? 'Pelanggan', Number(d.remainingDebt), d.id, d.debtNumber)) debtSent++;
+        }
+        debtSkip += page.length;
+        if (page.length < DEBT_PAGE) break;
       }
-      debtSkip += page.length;
-      if (page.length < DEBT_PAGE) break;
+
+      // Utang supplier (LOG-401): cermin loop piutang di atas.
+      let supplierSkip = 0;
+      for (;;) {
+        const page = await prisma.supplierDebt.findMany({
+          where: debtWhere,
+          include: { supplier: { select: { name: true } } },
+          orderBy: { dueDate: 'asc' },
+          take: DEBT_PAGE,
+          skip: supplierSkip,
+        });
+        if (page.length === 0) break;
+        for (const d of page) {
+          if (await this.onSupplierDebtOverdue(d.supplier?.name ?? 'Supplier', Number(d.remainingDebt), d.id, d.debtNumber)) debtSent++;
+        }
+        supplierSkip += page.length;
+        if (page.length < DEBT_PAGE) break;
+      }
     }
 
     let stockSent = 0;
@@ -362,9 +569,13 @@ export class NotificationService {
   // mengingatkan 3x — tepat 3 hari, 1 minggu (7 hari), dan 1 bulan
   // (30 hari) SETELAH jatuh tempo. Jadwal ini bisa diubah SUPER_ADMIN
   // di Pengaturan → Notifikasi Utang (disimpan di StoreSetting
-  // debtReminderDays, dipisah koma). Email HANYA dikirim pada hari
-  // ketika ada utang yang tepat mencapai salah satu tonggak itu;
-  // isinya ringkasan SEMUA utang yang sedang jatuh tempo + yang akan
+  // debtReminderDays, dipisah koma, maks 5 tonggak). Email dikirim pada
+  // hari ketika ada utang yang mencapai salah satu tonggak itu;
+  // FIX AUDIT (9 Des 2026, LOG-402): bila satu hari terlewat
+  // (cron/SMTP gagal), pengingat itu DIKIRIM SUSULAN di hari berikut
+  // (bukan hilang) — pemicu memakai "tonggak belum diingatkan" dari
+  // DebtEmailLog, bukan kecocokan hari tepat.
+  // Isinya ringkasan SEMUA utang yang sedang jatuh tempo + yang akan
   // jatuh tempo dalam N hari (debtEmailDaysBefore).
   // Dedup: tabel debt_email_logs — kalau hari ini (WITA) sudah ada
   // baris log, lewati. Kalau tidak ada utang yang mencapai tonggak,
@@ -374,16 +585,18 @@ export class NotificationService {
 
   // FIX (25 Nov 2026, koordinator — temuan ws-j2): WITA = UTC+8, bukan
   // +7 (itu WIB). Offset +7 membuat batas hari jatuh 23:00 WITA.
-  /** Nomor hari kalender (WITA) dari sebuah DateTime. */
+  // FIX AUDIT (9 Des 2026, LOG-403/416): hitungan hari WITA pindah ke
+  // modul murni src/lib/pure/wita-days.ts (satu definisi, teruji).
+  // Catatan LOG-416: witaTodayStart lama mengembalikan 00:00 UTC =
+  // 08:00 WITA, bukan 00:00 WITA — pemicu manual sebelum jam 8 bisa
+  // menggandakan email. Sekarang witaDayStartUtc yang benar.
   private static witaDayNumber(d: Date): number {
-    const w = new Date(d.getTime() + 8 * 60 * 60 * 1000);
-    return Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate()) / 86400000;
+    return witaDayNumber(d);
   }
 
   /** Awal hari ini (WITA) sebagai Date UTC — batas dedup harian. */
   private static witaTodayStart(): Date {
-    const nowWita = new Date(Date.now() + 8 * 60 * 60 * 1000);
-    return new Date(Date.UTC(nowWita.getUTCFullYear(), nowWita.getUTCMonth(), nowWita.getUTCDate()));
+    return witaDayStartUtc(new Date());
   }
 
   /** Uraikan "3,7,30" jadi [3, 7, 30]. Rusak/kosong -> default [3, 7, 30]. */
@@ -435,13 +648,56 @@ export class NotificationService {
     const toRow = (name: string, ref: string, dueDate: Date, remaining: number): DebtDueEmailRow => ({
       name,
       ref,
-      dueDateLabel: dueDate.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }),
+      // FIX AUDIT (9 Des 2026, LOG-404): label tanggal WAJIB zona WITA
+      // (Asia/Makassar) — dulu memakai zona server (UTC di Vercel),
+      // jadi utang yang dibuat sebelum 08:00 WITA tampil 1 hari lebih awal
+      // dari status "Jatuh tempo hari ini" di baris yang sama.
+      dueDateLabel: witaDateLabel(dueDate),
       remaining,
       daysOverdue: todayNum - this.witaDayNumber(dueDate),
     });
 
+    // FIX AUDIT (9 Des 2026, LOG-402): catch-up tonggak pengingat.
+    // Dulu pemicu memakai kecocokan hari TEPAT (daysOverdue === 3/7/30):
+    // satu hari cron/SMTP gagal = pengingat itu hilang selamanya.
+    // Sekarang: satu utang "butuh diingatkan" bila tonggaknya saat ini
+    // (tonggak terbesar <= daysOverdue) BELUM PERNAH diingatkan — dicek
+    // dari DebtEmailLog: email ringkasan memuat SEMUA utang jatuh tempo,
+    // jadi bila ada log terkirim (recipientCount > 0) pada hari WITA di
+    // jendela tonggak itu [due+m, due+berikutnya), utang ini sudah
+    // diingatkan untuk tonggak itu. Gagal kirim tidak menulis log
+    // (sentCount === 0), jadi besoknya tetap memicu — retry alami.
+    // Log gagal-klaim (recipientCount 0, LOG-407) juga tidak dihitung.
+    const emailLogs = await prisma.debtEmailLog.findMany({
+      where: {
+        recipientCount: { gt: 0 },
+        sentAt: { gte: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000) },
+      },
+      select: { sentAt: true },
+    });
+    const emailedDayNumbers: Set<number> = new Set(
+      emailLogs.map((l: { sentAt: Date }) => this.witaDayNumber(l.sentAt))
+    );
+    const needsReminder = (dueDate: Date, daysOverdue: number): boolean => {
+      let current: number | undefined;
+      for (const m of reminderDays) {
+        if (m <= daysOverdue) current = m;
+        else break;
+      }
+      if (current === undefined) return false;
+      const next = reminderDays.find((m) => m > current);
+      const dueDay = this.witaDayNumber(dueDate);
+      const windowStart = dueDay + current;
+      const windowEnd = next === undefined ? Number.POSITIVE_INFINITY : dueDay + next;
+      for (const day of emailedDayNumbers) {
+        if (day >= windowStart && day < windowEnd) return false;
+      }
+      return true;
+    };
+
     const customerOverdue: DebtDueEmailRow[] = [];
     const customerDueSoon: DebtDueEmailRow[] = [];
+    const overdueMeta: { dueDate: Date; daysOverdue: number }[] = [];
     const PAGE = 50;
     let skip = 0;
     for (;;) {
@@ -455,8 +711,10 @@ export class NotificationService {
       if (page.length === 0) break;
       for (const d of page) {
         const row = toRow(d.customer?.name ?? "Pelanggan", d.sale?.invoiceNumber ?? d.debtNumber, d.dueDate, Number(d.remainingDebt));
-        if (row.daysOverdue >= 0) customerOverdue.push(row);
-        else if (-row.daysOverdue <= daysBefore) customerDueSoon.push(row);
+        if (row.daysOverdue >= 0) {
+          customerOverdue.push(row);
+          overdueMeta.push({ dueDate: d.dueDate, daysOverdue: row.daysOverdue });
+        } else if (-row.daysOverdue <= daysBefore) customerDueSoon.push(row);
       }
       skip += page.length;
       if (page.length < PAGE) break;
@@ -476,15 +734,18 @@ export class NotificationService {
       if (page.length === 0) break;
       for (const d of page) {
         const row = toRow(d.supplier?.name ?? "Supplier", d.purchase?.poNumber ?? d.debtNumber, d.dueDate, Number(d.remainingDebt));
-        if (row.daysOverdue >= 0) supplierOverdue.push(row);
-        else if (-row.daysOverdue <= daysBefore) supplierDueSoon.push(row);
+        if (row.daysOverdue >= 0) {
+          supplierOverdue.push(row);
+          overdueMeta.push({ dueDate: d.dueDate, daysOverdue: row.daysOverdue });
+        } else if (-row.daysOverdue <= daysBefore) supplierDueSoon.push(row);
       }
       skip += page.length;
       if (page.length < PAGE) break;
     }
 
-    const triggeredCount =
-      [...customerOverdue, ...supplierOverdue].filter((r) => reminderDays.includes(r.daysOverdue)).length;
+    const triggeredCount = overdueMeta.filter((m) =>
+      needsReminder(m.dueDate, m.daysOverdue)
+    ).length;
 
     return {
       settings: { debtEmailEnabled: enabled, reminderDays, daysBefore },
@@ -546,8 +807,36 @@ export class NotificationService {
       });
       if (recipients.length === 0) return empty("no-recipients");
 
+      // FIX AUDIT (9 Des 2026, LOG-407): KLAIM dulu, kirim kemudian.
+      // Baris log dibuat DENGAN id deterministik per hari WITA sebelum
+      // email dikirim — pemicu bersamaan kedua mendapat P2002 dan
+      // berhenti (bukan mengirim email ringkasan yang sama 2x). Dulu
+      // cek-findFirst lalu create-setelah-kirim bisa lolos berdua.
+      // Baris klaim (recipientCount 0) TIDAK dihitung sebagai "sudah
+      // diingatkan" oleh catch-up LOG-402, jadi gagal kirim tetap bisa
+      // dicoba lagi besok.
+      const claimId = `debt-email:${this.witaDateString(new Date())}`;
+      try {
+        await prisma.debtEmailLog.create({
+          data: {
+            id: claimId,
+            customerOverdue: 0,
+            customerDueSoon: 0,
+            supplierOverdue: 0,
+            supplierDueSoon: 0,
+            recipientCount: 0,
+            totalCustomer: 0,
+            totalSupplier: 0,
+          },
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) return empty("already-sent-today");
+        throw err;
+      }
+
       const baseUrl = this.appBaseUrl();
-      const dateLabel = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+      // FIX AUDIT (9 Des 2026, LOG-404): label tanggal WITA.
+      const dateLabel = witaDateLabel(new Date());
       const html = generateDebtDueEmail({
         dateLabel,
         customerOverdue: summary.customerOverdue,
@@ -574,7 +863,9 @@ export class NotificationService {
       }
       if (sentCount === 0) return empty("send-failed");
 
-      await prisma.debtEmailLog.create({
+      // Isi baris klaim (LOG-407) dengan angka sebenarnya.
+      await prisma.debtEmailLog.update({
+        where: { id: claimId },
         data: {
           customerOverdue: summary.customerOverdue.length,
           customerDueSoon: summary.customerDueSoon.length,
@@ -625,7 +916,8 @@ export class NotificationService {
         return { sent: false, recipientCount: 0, error: "Belum ada penerima aktif. Tambahkan dulu email penerima, atau pastikan email akun Anda terisi." };
       }
       const baseUrl = this.appBaseUrl();
-      const dateLabel = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+      // FIX AUDIT (9 Des 2026, LOG-404): label tanggal WITA.
+      const dateLabel = witaDateLabel(new Date());
       const sampleRow = (name: string, ref: string): DebtDueEmailRow => ({
         name,
         ref,

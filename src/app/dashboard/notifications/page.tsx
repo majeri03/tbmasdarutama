@@ -101,6 +101,17 @@ function targetUrl(item: NotificationItem): string | null {
     return `/dashboard/sales?search=${encodeURIComponent(String(params.invoiceNumber))}`;
   }
   if (screen === "History" || screen === "POS") return "/dashboard/sales";
+  // FIX AUDIT (9 Des 2026, LOG-409): notifikasi utang SUPPLIER membuka
+  // halaman utang supplier (dulu selalu halaman piutang pelanggan),
+  // dan notifikasi piutang terfilter ke pelanggan itu (dulu tanpa filter,
+  // pengguna harus mencari manual). Nama dibaca dari params yang dikirim
+  // NotificationService (onDebtOverdue / onPaymentReceived).
+  if (screen === "Debt" && params.supplierName) {
+    return `/dashboard/supplier-debts?search=${encodeURIComponent(String(params.supplierName))}`;
+  }
+  if (screen === "Debt" && params.customerName) {
+    return `/dashboard/customer-debts?search=${encodeURIComponent(String(params.customerName))}`;
+  }
   if (screen === "Debt") return "/dashboard/customer-debts";
   if (screen === "Purchase") return "/dashboard/purchases";
   if (screen === "Products") return "/dashboard/products";

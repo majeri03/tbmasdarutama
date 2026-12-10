@@ -6,7 +6,7 @@ import prisma from "@/lib/prisma";
 import { headers } from "next/headers";
 import {
   getClientIp,
-  isRateLimited,
+  isRateLimitedOrError,
   recordRateLimitHit,
   clearRateLimit,
 } from "@/lib/utils/rate-limit";
@@ -167,14 +167,19 @@ export const authConfig: NextAuthConfig = {
         if (!turnstileOk) {
           throw new TurnstileFailedError();
         }
-        if (await isRateLimited(rateKey, WEB_LOGIN_MAX_FAILED, WEB_LOGIN_WINDOW_MS)) {
+        // FIX AUDIT (9 Des 2026, LOG-314): fail-CLOSED — kalau cek rate
+        // limit error karena DB, login ditolak (LockedOutError) supaya
+        // penyerang tidak bisa brute-force gratis saat DB setengah-mati.
+        const rateCheck = await isRateLimitedOrError(rateKey, WEB_LOGIN_MAX_FAILED, WEB_LOGIN_WINDOW_MS);
+        if (rateCheck.error || rateCheck.limited) {
           throw new LockedOutError();
         }
         // HARDENING (24 Nov 2026): batas agregat per IP — dihitung untuk
         // SETIAP percobaan login (berhasil/gagal) dari IP ini, semua email.
         // 30x/15 menit sangat longgar untuk pemakaian normal.
         const ipRateKey = `login-ip:${ip}`;
-        if (await isRateLimited(ipRateKey, WEB_LOGIN_IP_MAX_FAILED, WEB_LOGIN_WINDOW_MS)) {
+        const ipRateCheck = await isRateLimitedOrError(ipRateKey, WEB_LOGIN_IP_MAX_FAILED, WEB_LOGIN_WINDOW_MS);
+        if (ipRateCheck.error || ipRateCheck.limited) {
           throw new LockedOutError();
         }
         await recordRateLimitHit(ipRateKey, WEB_LOGIN_WINDOW_MS);

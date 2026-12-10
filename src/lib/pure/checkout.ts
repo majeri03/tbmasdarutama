@@ -18,6 +18,8 @@ export type CheckoutUnit = {
   unitId: string;
   conversionValue: number;
   sellPrice: number;
+  /** Harga beli satuan itu (opsional — diisi loadCheckoutProducts). */
+  buyPrice?: number;
   isPrimary: boolean;
 };
 
@@ -66,6 +68,12 @@ export type PreparedCheckoutItem = {
   unitPrice: number;
   discount: number;
   subtotal: number;
+  /**
+   * Snapshot HPP per satuan jual (LOG-103): harga beli primer saat
+   * transaksi dibuat, dibagi conversionValue satuan jual (Kg = 50/Sak
+   * -> HPP per Kg = beli/Sak / 50). Disimpan ke SaleItem.buyPrice.
+   */
+  buyPrice: number;
 };
 
 /**
@@ -113,7 +121,20 @@ export function prepareCheckoutItems(
     const unitPrice = Number(pu.sellPrice ?? 0);
     const gross = unitPrice * item.quantity;
     const discount = Math.min(Math.max(item.discount ?? 0, 0), gross);
-    const subtotal = gross - discount;
+    // FIX AUDIT (9 Des 2026, LOG-103): snapshot HPP per satuan jual.
+    // Harga beli primer / conversionValue — SAMA arahnya dengan HPP
+    // (calcItemCogs) dan konversi stok (DIBAGI, bukan dikali).
+    const primaryUnit = product.productUnits.find((u) => u.isPrimary);
+    const primaryBuy = Number(primaryUnit?.buyPrice ?? pu.buyPrice ?? 0);
+    const buyPrice =
+      primaryUnit && primaryUnit.id !== pu.id
+        ? primaryBuy / (Number(pu.conversionValue) || 1)
+        : Number(pu.buyPrice ?? primaryBuy);
+    // FIX AUDIT (9 Des 2026, LOG-114): bulatkan subtotal per baris ke
+    // rupiah bulat — perkalian float (mis. harga bersen) bisa membuat
+    // Σ subtotal tersimpan selisih Rp0,01 dari totalAmount; grandTotal
+    // sudah dibulatkan di computeGrandTotal.
+    const subtotal = Math.round(gross - discount);
     lines.push({
       productId: item.productId,
       unitId: pu.unitId,
@@ -123,6 +144,7 @@ export function prepareCheckoutItems(
       unitPrice,
       discount,
       subtotal,
+      buyPrice,
     });
     qtyPrimaryByProduct.set(
       item.productId,
@@ -131,7 +153,7 @@ export function prepareCheckoutItems(
     totalAmount += subtotal;
   }
 
-  return { lines, qtyPrimaryByProduct, totalAmount };
+  return { lines, qtyPrimaryByProduct, totalAmount: Math.round(totalAmount) };
 }
 
 /**
