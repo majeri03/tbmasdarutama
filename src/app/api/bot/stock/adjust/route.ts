@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     }
 
     // W1 (v2.9.4) — idempotency, lihat src/lib/bot-idempotency.ts.
-    const idemKey = getIdempotencyKey(request);
+    const idemKey = getIdempotencyKey(request, body);
     const idem = idemKey
       ? await checkIdempotency(idemKey, "/api/bot/stock/adjust", body)
       : null;

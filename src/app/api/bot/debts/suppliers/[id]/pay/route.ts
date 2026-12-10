@@ -121,7 +121,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     // W1 (v2.9.4) — idempotency, lihat src/lib/bot-idempotency.ts.
-    const idemKey = getIdempotencyKey(request);
+    const idemKey = getIdempotencyKey(request, body);
     const idem = idemKey
       ? await checkIdempotency(
           idemKey,
@@ -167,6 +167,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
       const parsed = new Date(String(body.paymentDate));
       if (Number.isNaN(parsed.getTime()))
         return botErr("Tanggal pembayaran tidak valid.", 400);
+      // FIX AUDIT (9 Des 2026, LOG-311): tanggal masa depan ditolak —
+      // cermin .max() di skema utang web; tanggal 2099 merusak agregat
+      // bulanan dan laporan.
+      if (parsed.getTime() > Date.now())
+        return botErr("Tanggal pembayaran tidak boleh di masa depan.", 400);
       paymentDate = resolvePaymentDate(parsed);
     }
 

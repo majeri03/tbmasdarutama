@@ -323,6 +323,18 @@ function debtDueStatusLabel(row: DebtDueEmailRow): string {
   return `Jatuh tempo dalam ${n} hari`;
 }
 
+// FIX AUDIT (9 Des 2026, LOG-415): escape HTML untuk nilai yang berasal
+// dari input pengguna (nama pelanggan/supplier, nomor bukti) — dulu
+// disisipkan mentah ke HTML email (HTML injection tersimpan).
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function debtDueRowsHtml(rows: DebtDueEmailRow[]): string {
   if (rows.length === 0) return "";
   return `
@@ -341,9 +353,9 @@ function debtDueRowsHtml(rows: DebtDueEmailRow[]): string {
           .map(
             (r) => `
           <tr>
-            <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">${r.name}</td>
-            <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">${r.ref}</td>
-            <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">${r.dueDateLabel}</td>
+            <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">${escapeHtml(r.name)}</td>
+            <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">${escapeHtml(r.ref)}</td>
+            <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">${escapeHtml(r.dueDateLabel)}</td>
             <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0; text-align: right; font-weight: 600;">Rp ${r.remaining.toLocaleString("id-ID")}</td>
             <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">${debtDueStatusLabel(r)}</td>
           </tr>`

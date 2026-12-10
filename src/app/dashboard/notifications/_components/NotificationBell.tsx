@@ -29,18 +29,59 @@ export function notifyNotificationsChanged() {
   }
 }
 
+/**
+ * FIX AUDIT (9 Des 2026, LOG-419): SATU sumber fetch bersama untuk SEMUA
+ * instans hook (topbar + sidebar memakainya sekaligus — dulu masing-masing
+ * polling sendiri = 2 request/menit). Hasil di-cache 30 detik dan request
+ * yang sedang jalan dipakai bersama. Kalau fetch gagal berulang (3x),
+ * badge DISEMBUNYIKAN (angka 0) supaya tidak menampilkan angka basi —
+ * dulu catch kosong membiarkan badge lama tampil tanpa indikasi.
+ */
+let sharedFetch: Promise<number> | null = null;
+let sharedCache: { at: number; count: number } | null = null;
+let consecutiveFailures = 0;
+const SHARED_CACHE_MS = 30_000;
+const MAX_FAILURES_BEFORE_HIDE = 3;
+
+async function fetchUnreadCountShared(): Promise<number> {
+  const now = Date.now();
+  if (sharedCache && now - sharedCache.at < SHARED_CACHE_MS) {
+    return sharedCache.count;
+  }
+  if (!sharedFetch) {
+    sharedFetch = (async () => {
+      try {
+        const res = await fetch("/api/notifications?unread=true&limit=1");
+        const json = await res.json();
+        if (!json.success) throw new Error("respons tidak sukses");
+        consecutiveFailures = 0;
+        const count = json.data?.unreadCount ?? 0;
+        sharedCache = { at: Date.now(), count };
+        return count;
+      } catch {
+        consecutiveFailures++;
+        // Gagal berulang -> sembunyikan badge (angka basi menyesatkan).
+        if (consecutiveFailures >= MAX_FAILURES_BEFORE_HIDE) {
+          sharedCache = { at: Date.now(), count: 0 };
+          return 0;
+        }
+        // Gagal sesekali -> pertahankan angka terakhir yang benar.
+        return sharedCache?.count ?? 0;
+      } finally {
+        sharedFetch = null;
+      }
+    })();
+  }
+  return sharedFetch;
+}
+
 export function useUnreadCount(pollMs = 60000): number {
   const [count, setCount] = useState(0);
   useEffect(() => {
     let alive = true;
     const fetchCount = async () => {
-      try {
-        const res = await fetch("/api/notifications?unread=true&limit=1");
-        const json = await res.json();
-        if (alive && json.success) setCount(json.data?.unreadCount ?? 0);
-      } catch {
-        // diam — badge hilang, halaman notifikasi tetap bisa dibuka
-      }
+      const next = await fetchUnreadCountShared();
+      if (alive) setCount(next);
     };
     fetchCount();
     const t = setInterval(fetchCount, pollMs);

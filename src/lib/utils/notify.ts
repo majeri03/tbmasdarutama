@@ -1,4 +1,12 @@
 /**
+ * DEAD CODE (audit 9 Des 2026, LOG-413): modul ini TIDAK PERNAH diimpor
+ * dari mana pun di repo web — satu-satunya jalur push yang hidup adalah
+ * NotificationService.send. JANGAN dipakai: jalur ini menulis Notification
+ * TANPA dedup dan role ADMIN di sini hanya menjangkau ADMIN + SUPER_ADMIN
+ * (berbeda dengan NotificationService yang juga menjangkau KASIR).
+ * Dibiarkan (bukan dihapus) supaya tidak merusak apa pun di luar repo;
+ * hapus file ini bila sudah yakin tidak ada pemanggil.
+ *
  * notify.ts — Unified Server-Side Notification Helper
  *
  * Bertanggung jawab untuk:
@@ -127,7 +135,7 @@ export async function notify(opts: NotifyOptions): Promise<void> {
     const channelId = getChannelId(type);
 
     await Promise.allSettled(
-      deviceTokens.map(async ({ token }) => {
+      deviceTokens.map(async ({ token }: { token: string }) => {
         const isExpoToken = token.startsWith("ExponentPushToken[") || token.startsWith("ExpoPushToken[");
 
         if (isExpoToken) {
@@ -201,7 +209,10 @@ export async function notify(opts: NotifyOptions): Promise<void> {
     if (staleTokens.length > 0) {
       await prisma.deviceToken
         .deleteMany({ where: { token: { in: staleTokens } } })
-        .catch(() => {});
+        // FIX AUDIT (9 Des 2026, LOG-508): kegagalan hapus token basi
+        // JANGAN ditelan diam-diam — token yang gagal terhapus akan
+        // dicoba kirim selamanya di tiap notifikasi.
+        .catch((e) => console.warn("[NOTIFY] Gagal hapus token basi:", e instanceof Error ? e.message : e));
       console.log(`[PushNotif] Dihapus ${staleTokens.length} token tidak valid.`);
     }
   } catch (err) {

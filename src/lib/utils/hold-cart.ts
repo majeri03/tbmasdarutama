@@ -38,8 +38,11 @@ export function parkCart(
   customer: POSCustomer | null,
   discount: number
 ): ParkedCart {
+  // FIX AUDIT (9 Des 2026, LOG-113): suffix acak supaya dua parkCart
+  // dalam milidetik yang sama tidak bertabrakan id-nya (removeParkedCart
+  // bisa menghapus keduanya).
   const cart: ParkedCart = {
-    id: `parked-${Date.now()}`,
+    id: `parked-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     createdAt: new Date().toISOString(),
     items,
     customer,

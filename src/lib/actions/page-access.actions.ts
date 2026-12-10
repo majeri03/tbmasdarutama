@@ -129,7 +129,12 @@ export async function getAllowedPagesForRole(role: Role): Promise<string[]> {
 
     return allowed.map((a) => a.pageKey);
   } catch (error) {
+    // FIX AUDIT (9 Des 2026, LOG-509): dulu mengembalikan [] seolah
+    // role itu tidak punya akses — bila DB gagal, UI matriks akses
+    // tampil kosong dan tidak bisa dibedakan dari "belum ada
+    // konfigurasi". Sekarang lempar supaya pemanggil (route) menjawab
+    // 500 yang jelas, bukan daftar kosong yang menyesatkan.
     console.error("[GET_ALLOWED_PAGES_ERROR]", error);
-    return [];
+    throw error;
   }
 }

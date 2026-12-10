@@ -61,6 +61,7 @@ export async function loadCheckoutProducts(productIds: string[]): Promise<Checko
           unitId: true,
           conversionValue: true,
           sellPrice: true,
+          buyPrice: true,
           isPrimary: true,
         },
       },
@@ -73,6 +74,7 @@ export async function loadCheckoutProducts(productIds: string[]): Promise<Checko
       ...pu,
       conversionValue: Number(pu.conversionValue),
       sellPrice: Number(pu.sellPrice),
+      buyPrice: Number(pu.buyPrice),
     })),
   }));
 }
@@ -502,7 +504,11 @@ export async function adjustCustomerPoints(
  * diedit.
  * Jumlah kas dari penjualan itu sendiri (bukan cicilan — cicilan punya
  * baris kas sendiri sejak WEB-LOG-01): non-CREDIT = grandTotal baru;
- * CREDIT = bagian yang dibayar di kasir (effectivePaid − preservedPaid).
+ * CREDIT = bagian yang dibayar di kasir (effectivePaid − cicilan
+ * yang sudah dibayar via DebtPayment; FIX AUDIT 9 Des 2026 LOG-202 —
+ * dulu memakai effectivePaid − preservedPaid, padahal preservedPaid
+ * SUDAH termasuk uang muka kasir, jadi edit sesudah ada cicilan
+ * menghapus baris kas kasir).
  * Round 2 P5 (c): baris kas asli dicari lewat `saleId` dulu; hanya
  * bila tidak ketemu (baris lama, sebelum kolom saleId ada) fallback ke
  * deskripsi "Penjualan <invoice>" + log peringatan. Jumlahnya DIUBAH
@@ -554,6 +560,52 @@ export async function adjustSaleCashMovement(
       category: "Penjualan",
       userId: args.userId,
       saleId: args.saleId ?? null,
+    },
+  });
+}
+
+/**
+ * FIX AUDIT (9 Des 2026, LOG-204) — sesuaikan kas keluar dari pembayaran
+ * awal PO (cermin adjustSaleCashMovement untuk penjualan). Dulu DP/lunas
+ * di muka saat buat/edit PO TIDAK PERNAH mencatat CashMovement, jadi saldo
+ * kas overstated sebesar uang muka. Dipanggil DI DALAM transaksi yang
+ * sama dengan create/update purchase, supaya kas & utang supplier selalu
+ * konsisten (gagal satu = gagal semua).
+ * CashMovement tidak punya kolom purchaseId, jadi baris dicari lewat
+ * deskripsi `Pembayaran awal PO ${poNumber}`. Jumlahnya DIUBAH ke nilai
+ * baru, bukan ditambah baris penyesuai. Bila belum ada baris dan nilainya
+ * > 0, dibuat; bila nilainya 0, baris lama dihapus.
+ */
+export async function adjustPurchaseCashMovement(
+  tx: Prisma.TransactionClient,
+  args: { poNumber: string; newCashOutAmount: number; userId: string }
+): Promise<void> {
+  const description = `Pembayaran awal PO ${args.poNumber}`;
+  const original = await tx.cashMovement.findFirst({
+    where: { description, type: "OUT" },
+  });
+  if (args.newCashOutAmount <= 0) {
+    if (original) {
+      await tx.cashMovement.delete({ where: { id: original.id } });
+    }
+    return;
+  }
+  if (original) {
+    if (Number(original.amount) !== args.newCashOutAmount) {
+      await tx.cashMovement.update({
+        where: { id: original.id },
+        data: { amount: args.newCashOutAmount },
+      });
+    }
+    return;
+  }
+  await tx.cashMovement.create({
+    data: {
+      type: "OUT",
+      amount: args.newCashOutAmount,
+      description,
+      category: "Pembelian",
+      userId: args.userId,
     },
   });
 }

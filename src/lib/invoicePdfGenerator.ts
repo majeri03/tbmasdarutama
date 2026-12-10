@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { formatRupiah } from '@/lib/pure/format-id';
 
 const PAYMENT_LABEL: Record<string, string> = {
   CASH: 'Tunai',
@@ -122,13 +123,13 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
         <div style="font-weight: bold;">${escapeHtml(item.product.name)}</div>
         <table style="width: 100%; border-collapse: separate; border-spacing: 0; line-height: 1.3;">
           <tr>
-            <td style="padding: 0; font-size: ${11 * scale}px; color: #4B5563;">${item.quantity} ${escapeHtml(item.unit?.name || 'Unit')} x Rp ${item.unitPrice.toLocaleString('id-ID')}</td>
-            <td style="padding: 0; width: 1%; text-align: right; font-size: ${11 * scale}px; font-weight: bold; color: #111827; white-space: nowrap;">Rp ${item.subtotal.toLocaleString('id-ID')}</td>
+            <td style="padding: 0; font-size: ${11 * scale}px; color: #4B5563;">${item.quantity} ${escapeHtml(item.unit?.name || 'Unit')} x ${formatRupiah(item.unitPrice)}</td>
+            <td style="padding: 0; width: 1%; text-align: right; font-size: ${11 * scale}px; font-weight: bold; color: #111827; white-space: nowrap;">${formatRupiah(item.subtotal)}</td>
           </tr>
         </table>
         ${item.discount > 0 ? `
           <div style="font-size: ${10 * scale}px; color: #DC2626; text-align: right;">
-            Diskon Item: -Rp ${item.discount.toLocaleString('id-ID')}
+            Diskon Item: -${formatRupiah(item.discount)}
           </div>
         ` : ''}
       </div>
@@ -216,18 +217,18 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
 
           <div style="font-size: ${12 * scale}px;">
             <div class="row"><div>Total Qty</div><div class="bold">${items.reduce((sum: number, item: any) => sum + item.quantity, 0)} Pcs</div></div>
-            <div class="row"><div>Subtotal</div><div>Rp ${sale.totalAmount.toLocaleString('id-ID')}</div></div>
-            ${sale.discount > 0 ? `<div class="row" style="color: #DC2626;"><div>Diskon Global</div><div>-Rp ${sale.discount.toLocaleString('id-ID')}</div></div>` : ''}
-            ${sale.tax > 0 ? `<div class="row"><div>Pajak</div><div>Rp ${sale.tax.toLocaleString('id-ID')}</div></div>` : ''}
+            <div class="row"><div>Subtotal</div><div>${formatRupiah(sale.totalAmount)}</div></div>
+            ${sale.discount > 0 ? `<div class="row" style="color: #DC2626;"><div>Diskon Global</div><div>-${formatRupiah(sale.discount)}</div></div>` : ''}
+            ${sale.tax > 0 ? `<div class="row"><div>Pajak</div><div>${formatRupiah(sale.tax)}</div></div>` : ''}
             <div class="divider"></div>
             <div class="row bold" style="font-size: ${14 * scale}px;">
               <div>GRAND TOTAL</div>
-              <div>Rp ${sale.grandTotal.toLocaleString('id-ID')}</div>
+              <div>${formatRupiah(sale.grandTotal)}</div>
             </div>
             <div class="divider"></div>
             <div class="row"><div>Metode Bayar</div><div class="bold">${escapeHtml(PAYMENT_LABEL[sale.paymentMethod] || sale.paymentMethod)}</div></div>
-            <div class="row"><div>Bayar</div><div>Rp ${sale.paidAmount.toLocaleString('id-ID')}</div></div>
-            <div class="row" style="color: #059669; font-weight: bold;"><div>Kembalian</div><div>Rp ${sale.changeAmount.toLocaleString('id-ID')}</div></div>
+            <div class="row"><div>Bayar</div><div>${formatRupiah(sale.paidAmount)}</div></div>
+            <div class="row" style="color: #059669; font-weight: bold;"><div>Kembalian</div><div>${formatRupiah(sale.changeAmount)}</div></div>
           </div>
 
           ${layout.showPaymentInfo && hasBankInfo ? `
@@ -466,19 +467,19 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
             ${item.quantity} ${escapeHtml(item.unit?.name || 'Unit')}
           </td>
           <td style="padding: 2px 6px; text-align: right; white-space: nowrap;">
-            Rp ${item.unitPrice.toLocaleString('id-ID')}
+            ${formatRupiah(item.unitPrice)}
           </td>
           <td style="padding: 2px 6px; text-align: right; white-space: nowrap;">
-            Rp ${gross.toLocaleString('id-ID')}
+            ${formatRupiah(gross)}
           </td>
           <td style="padding: 2px 6px; text-align: center; white-space: nowrap;">
             ${discountPercent}%
           </td>
           <td style="padding: 2px 6px; text-align: right; color: #DC2626; white-space: nowrap;">
-            ${item.discount > 0 ? `Rp ${item.discount.toLocaleString('id-ID')}` : 'Rp 0'}
+            ${item.discount > 0 ? `${formatRupiah(item.discount)}` : 'Rp 0'}
           </td>
           <td style="padding: 2px 6px; text-align: right; font-weight: bold; white-space: nowrap;">
-            Rp ${item.subtotal.toLocaleString('id-ID')}
+            ${formatRupiah(item.subtotal)}
           </td>
         </tr>
       `;
@@ -752,27 +753,27 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
               <table class="totals-table">
                 <tr>
                   <td class="totals-label">Gross Total</td>
-                  <td style="text-align: right; font-weight: bold;">Rp ${sale.totalAmount.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right; font-weight: bold;">${formatRupiah(sale.totalAmount)}</td>
                 </tr>
                 <tr>
                   <td class="totals-label">Discount</td>
-                  <td style="text-align: right; color: #DC2626;">(Rp ${sale.discount.toLocaleString('id-ID')})</td>
+                  <td style="text-align: right; color: #DC2626;">(${formatRupiah(sale.discount)})</td>
                 </tr>
                 <tr>
                   <td class="totals-label">Tax</td>
-                  <td style="text-align: right;">Rp ${sale.tax.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right;">${formatRupiah(sale.tax)}</td>
                 </tr>
                 <tr class="grand-total-row">
                   <td>Grand Total</td>
-                  <td style="text-align: right; font-weight: bold;">Rp ${sale.grandTotal.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right; font-weight: bold;">${formatRupiah(sale.grandTotal)}</td>
                 </tr>
                 <tr>
                   <td class="totals-label">Paid</td>
-                  <td style="text-align: right;">Rp ${sale.paidAmount.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right;">${formatRupiah(sale.paidAmount)}</td>
                 </tr>
                 <tr>
                   <td class="totals-label">Change</td>
-                  <td style="text-align: right; font-weight: bold; color: #059669;">Rp ${sale.changeAmount.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right; font-weight: bold; color: #059669;">${formatRupiah(sale.changeAmount)}</td>
                 </tr>
               </table>
             </div>
@@ -804,19 +805,19 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
             ${item.quantity} ${escapeHtml(item.unit?.name || 'Unit')}
           </td>
           <td style="padding: 4px 6px; text-align: right; white-space: nowrap;">
-            Rp ${item.unitPrice.toLocaleString('id-ID')}
+            ${formatRupiah(item.unitPrice)}
           </td>
           <td style="padding: 4px 6px; text-align: right; white-space: nowrap;">
-            Rp ${gross.toLocaleString('id-ID')}
+            ${formatRupiah(gross)}
           </td>
           <td style="padding: 4px 6px; text-align: center; white-space: nowrap;">
             ${discountPercent}%
           </td>
           <td style="padding: 4px 6px; text-align: right; color: #DC2626; white-space: nowrap;">
-            ${item.discount > 0 ? `Rp ${item.discount.toLocaleString('id-ID')}` : 'Rp 0'}
+            ${item.discount > 0 ? `${formatRupiah(item.discount)}` : 'Rp 0'}
           </td>
           <td style="padding: 4px 6px; text-align: right; font-weight: bold; white-space: nowrap;">
-            Rp ${item.subtotal.toLocaleString('id-ID')}
+            ${formatRupiah(item.subtotal)}
           </td>
         </tr>
       `;
@@ -1104,27 +1105,27 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
               <table class="totals-table">
                 <tr>
                   <td class="totals-label">Gross Total</td>
-                  <td style="text-align: right; font-weight: bold;">Rp ${sale.totalAmount.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right; font-weight: bold;">${formatRupiah(sale.totalAmount)}</td>
                 </tr>
                 <tr>
                   <td class="totals-label">Discount</td>
-                  <td style="text-align: right; color: #DC2626;">(Rp ${sale.discount.toLocaleString('id-ID')})</td>
+                  <td style="text-align: right; color: #DC2626;">(${formatRupiah(sale.discount)})</td>
                 </tr>
                 <tr>
                   <td class="totals-label">Tax</td>
-                  <td style="text-align: right;">Rp ${sale.tax.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right;">${formatRupiah(sale.tax)}</td>
                 </tr>
                 <tr class="grand-total-row">
                   <td>Grand Total</td>
-                  <td style="text-align: right; font-weight: bold;">Rp ${sale.grandTotal.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right; font-weight: bold;">${formatRupiah(sale.grandTotal)}</td>
                 </tr>
                 <tr>
                   <td class="totals-label">Paid</td>
-                  <td style="text-align: right;">Rp ${sale.paidAmount.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right;">${formatRupiah(sale.paidAmount)}</td>
                 </tr>
                 <tr>
                   <td class="totals-label">Change</td>
-                  <td style="text-align: right; font-weight: bold; color: #059669;">Rp ${sale.changeAmount.toLocaleString('id-ID')}</td>
+                  <td style="text-align: right; font-weight: bold; color: #059669;">${formatRupiah(sale.changeAmount)}</td>
                 </tr>
               </table>
             </div>

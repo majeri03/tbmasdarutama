@@ -10,6 +10,8 @@ import {
 } from "@/lib/validations/supplier-debt.schema";
 import { requireMinimumRole, hasMinimumRole, requirePermission, type AuthSession } from "../utils/role";
 import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
+import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
+import { witaTomorrowStartUtc } from "@/lib/pure/wita-days";
 
 export async function getAllSupplierDebts(filters?: {
   search?: string;
@@ -52,8 +54,12 @@ export async function getAllSupplierDebts(filters?: {
 
     if (filters?.dateFrom || filters?.dateTo) {
       where.createdAt = {};
-      if (filters.dateFrom) where.createdAt.gte = filters.dateFrom;
-      if (filters.dateTo) where.createdAt.lte = filters.dateTo;
+      // FIX AUDIT (9 Des 2026, LOG-502): "sampai tanggal X" memakai
+      // batas hari kalender WITA — dateFrom = awal hari, dateTo = akhir
+      // hari. Dulu dateTo mentah (tengah malam) mengecualikan hampir
+      // seluruh hari X dari daftar.
+      if (filters.dateFrom) where.createdAt.gte = witaDayStartUtc(filters.dateFrom);
+      if (filters.dateTo) where.createdAt.lte = witaDayEndUtc(filters.dateTo);
     }
 
     // Default 50 baris terbaru (dashboard web tidak punya pager UI);
@@ -468,7 +474,7 @@ export async function addSupplierDebtPayment(input: AddSupplierPaymentInput, ext
 
     return {
       success: true,
-      message: `Payment of Rp ${validated.amount.toLocaleString()} recorded successfully`,
+      message: `Pembayaran Rp ${validated.amount.toLocaleString("id-ID")} berhasil dicatat`,
       data: {
         ...result.debt,
         totalDebt: Number(result.debt.totalDebt),
@@ -478,10 +484,15 @@ export async function addSupplierDebtPayment(input: AddSupplierPaymentInput, ext
     };
   } catch (error) {
     console.error("Error adding payment:", error);
+    // FIX AUDIT (9 Des 2026, LOG-309): lihat customer-debt.actions.ts —
+    // ZodError dipetakan ke pesan Indonesia generik.
+    if (error instanceof Error && error.name === "ZodError") {
+      return { success: false, error: "Data tidak valid." };
+    }
     if (error instanceof Error) {
       return { success: false, error: error.message };
     }
-    return { success: false, error: "Failed to add payment" };
+    return { success: false, error: "Gagal mencatat pembayaran" };
   }
 }
 
@@ -550,8 +561,9 @@ export async function updateOverdueSupplierDebts() {
     return { success: true, skipped: true, message: "Overdue update dilewati (butuh ADMIN)" };
   }
   try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // FIX AUDIT (9 Des 2026, LOG-403): batas hari kalender WITA — lihat
+    // updateOverdueDebts di customer-debt.actions.ts.
+    const today = witaTomorrowStartUtc(new Date());
 
     const res = await prisma.supplierDebt.updateMany({
       where: {

@@ -39,8 +39,24 @@ export const storeSettingSchema = z.object({
   // pengingat (hari lewat jatuh tempo, dipisah koma, maks 5 tonggak)
   // dan jendela "akan jatuh tempo" (hari sebelum jatuh tempo).
   debtEmailEnabled: z.boolean().optional(),
-  debtReminderDays: z.string().regex(/^(\d{1,3})(,\d{1,3}){0,4}$/, "Jadwal pengingat harus angka hari dipisah koma, mis. 3,7,30").max(50).optional(),
+  // FIX AUDIT (9 Des 2026, LOG-420): nilai di luar 1–365 DITOLAK dengan
+  // pesan, bukan dibuang diam-diam oleh parseReminderDays (dulu "999"
+  // disimpan lalu dibaca kembali sebagai [3,7,30] tanpa pesan).
+  debtReminderDays: z
+    .string()
+    .regex(/^(\d{1,3})(,\d{1,3}){0,4}$/, "Jadwal pengingat harus angka hari dipisah koma, mis. 3,7,30")
+    .max(50)
+    .refine(
+      (v) => v.split(",").every((s) => {
+        const n = Number(s);
+        return Number.isInteger(n) && n >= 1 && n <= 365;
+      }),
+      { message: "Hari pengingat harus 1–365" }
+    )
+    .optional(),
   debtEmailDaysBefore: z.number().int().min(0, "Jendela 'akan jatuh tempo' minimal 0 hari").max(30, "Jendela 'akan jatuh tempo' maksimal 30 hari").optional(),
+  // FIX AUDIT (9 Des 2026, LOG-410): saklar push utang jatuh tempo.
+  debtPushEnabled: z.boolean().optional(),
 });
 
 export type StoreSettingFormValues = z.infer<typeof storeSettingSchema>;

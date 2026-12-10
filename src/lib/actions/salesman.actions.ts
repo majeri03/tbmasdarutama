@@ -29,7 +29,12 @@ const salesmanSelect = {
   isActive: true,
   createdAt: true,
   updatedAt: true,
-  _count: { select: { sales: true } },
+  // FIX AUDIT (9 Des 2026, LOG-112): hitung hanya penjualan yang tidak
+  // batal/return — totalSales/totalFee sudah mengeluarkan keduanya
+  // (WEB-LOG-02), tapi salesCount ikut menghitung semuanya.
+  _count: {
+    select: { sales: { where: { status: { notIn: ["CANCELLED", "RETURN"] } } } },
+  },
 } as const;
 
 function serializeSalesman(
@@ -529,7 +534,11 @@ export async function getSalesmanDetail(id: string, externalSession?: AuthSessio
         0
       ),
       totalFee: rows.reduce((sum, r) => sum + r.feeAmount, 0),
-      salesCount: rows.length,
+      // FIX AUDIT (9 Des 2026, LOG-112): hanya penjualan yang tidak
+      // batal/return — sama seperti totalSales/totalFee di atas.
+      salesCount: rows.filter(
+        (r) => r.status !== "CANCELLED" && r.status !== "RETURN"
+      ).length,
     };
     return { success: true, data };
   } catch (error) {

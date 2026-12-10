@@ -24,7 +24,7 @@ const strongPassword = z
 
 export const resetPasswordSchema = z
   .object({
-    token: z.string().min(1, "Token required"),
+    token: z.string().min(1, "Token wajib diisi"),
     newPassword: strongPassword,
     confirmPassword: z.string().min(8, "Konfirmasi password minimal 8 karakter"),
   })
@@ -35,7 +35,7 @@ export const resetPasswordSchema = z
 
 export const changePasswordSchema = z
   .object({
-    currentPassword: z.string().min(1, "Password lama required"),
+    currentPassword: z.string().min(1, "Password lama wajib diisi"),
     newPassword: strongPassword,
     confirmPassword: z.string().min(8, "Konfirmasi password minimal 8 karakter"),
   })

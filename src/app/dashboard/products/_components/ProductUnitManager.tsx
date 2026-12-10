@@ -129,11 +129,16 @@ export function ProductUnitManager({
   };
 
   // Auto-calculate prices based on primary unit
+  // FIX AUDIT (9 Des 2026, LOG-105): harga satuan DIBAGI konversi,
+  // bukan dikali. conversionValue = jumlah satuan ini per 1 satuan utama
+  // (mis. Kg = 50 per Sak), jadi harga per Kg = harga per Sak / 50.
+  // Rumus lama (×) membuat harga satuan kecil membengkak conversionValue
+  // kali lipat (mis. 1 Kg Semen Rp3.000.000, seharusnya Rp1.200).
   const getCalculatedPrices = () => {
   if (autoCalculate && primaryUnit && !formData.isPrimary && formData.conversionValue > 0) {
     return {
-      buyPrice: primaryUnit.buyPrice * formData.conversionValue,
-      sellPrice: primaryUnit.sellPrice * formData.conversionValue,
+      buyPrice: primaryUnit.buyPrice / formData.conversionValue,
+      sellPrice: primaryUnit.sellPrice / formData.conversionValue,
     };
   }
   return {

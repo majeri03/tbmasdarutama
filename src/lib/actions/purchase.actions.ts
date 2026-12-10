@@ -1,6 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import {
@@ -12,11 +13,13 @@ import {
   type ReceivePurchaseInput,
 } from "@/lib/validations/purchase.schema";
 import { Prisma, PurchaseStatus, MovementType } from "@prisma/client";
+import { creditDueDate } from "@/lib/pure/wita-days";
 import { requirePermission, type AuthSession } from "../utils/role";
 import {
   loadUnitNames,
   primaryQuantityOrThrow,
   withUniqueRetry,
+  adjustPurchaseCashMovement,
 } from "@/lib/utils/stock-units";
 
 // FIX (25 Nov 2026, ws-j2 item 139): prefiks tanggal nomor dokumen memakai
@@ -286,8 +289,8 @@ export async function createPurchase(input: CreatePurchaseInput, externalSession
       // If there's debt (paidAmount < grandTotal), create supplier debt
       if (validated.paidAmount < grandTotal) {
         const remainingDebt = grandTotal - validated.paidAmount;
-        const dueDate = new Date();
-        dueDate.setDate(dueDate.getDate() + 30); // 30 days from now
+        // FIX AUDIT (9 Des 2026, LOG-403): awal hari WITA, 30 hari lagi.
+        const dueDate = creditDueDate();
 
         await tx.supplierDebt.create({
           data: {
@@ -302,6 +305,17 @@ export async function createPurchase(input: CreatePurchaseInput, externalSession
           },
         });
       }
+
+      // FIX AUDIT (9 Des 2026, LOG-204): catat kas keluar dari pembayaran
+      // awal di transaksi yang sama — dulu DP/lunas di muka PO tidak
+      // pernah masuk CashMovement, jadi saldo kas overstated.
+      await adjustPurchaseCashMovement(tx, {
+        poNumber,
+        // Number(): di sandbox tsc, validated.* terinfer unknown (client
+        // Prisma belum ter-generate); di runtime ini sudah number.
+        newCashOutAmount: Number(validated.paidAmount),
+        userId,
+      });
 
       return newPurchase;
       });
@@ -378,8 +392,9 @@ export async function getAllPurchases(
 
     if (filters?.dateFrom || filters?.dateTo) {
       where.purchaseDate = {};
-      if (filters.dateFrom) where.purchaseDate.gte = filters.dateFrom;
-      if (filters.dateTo) where.purchaseDate.lte = filters.dateTo;
+      // FIX AUDIT (9 Des 2026, LOG-502): batas hari kalender WITA.
+      if (filters.dateFrom) where.purchaseDate.gte = witaDayStartUtc(filters.dateFrom);
+      if (filters.dateTo) where.purchaseDate.lte = witaDayEndUtc(filters.dateTo);
     }
 
     const [purchases, total] = await Promise.all([
@@ -699,6 +714,10 @@ export async function updatePurchase(input: UpdatePurchaseInput, externalSession
     }
     requirePermission(session, "EDIT_PURCHASE");
     const validated = updatePurchaseSchema.parse(input);
+    // FIX AUDIT (9 Des 2026, LOG-204): userId untuk adjustPurchaseCashMovement
+    // di bawah — pola yang sama seperti createPurchase (FIX BUILD 22 Nov 2026,
+    // z3): id disimpan ke const supaya callback transaksi tidak lupa cek sesi.
+    const userId = session.user.id;
 
     // FIX PENTEST (22 Nov 2026, M25): validasi referensi (sama seperti create).
     const refCheckUpdate = await validatePurchaseReferences(validated.supplierId, validated.items);
@@ -802,8 +821,8 @@ export async function updatePurchase(input: UpdatePurchaseInput, externalSession
         });
       } else if (validated.paidAmount < grandTotal) {
         const remainingDebt = grandTotal - validated.paidAmount;
-        const dueDate = new Date();
-        dueDate.setDate(dueDate.getDate() + 30);
+        // FIX AUDIT (9 Des 2026, LOG-403): awal hari WITA, 30 hari lagi.
+        const dueDate = creditDueDate();
 
         await tx.supplierDebt.create({
           data: {
@@ -818,6 +837,18 @@ export async function updatePurchase(input: UpdatePurchaseInput, externalSession
           },
         });
       }
+
+      // FIX AUDIT (9 Des 2026, LOG-204): sesuaikan kas keluar dengan
+      // pembayaran awal yang berlaku (effectivePaid) — cermin
+      // createPurchase di atas. Tanpa ini, edit PO yang mengubah
+      // pembayaran awal membuat kas tidak cocok.
+      await adjustPurchaseCashMovement(tx, {
+        poNumber: existingPurchase.poNumber,
+        // Number(): effectivePaid bisa terinfer unknown di sandbox tsc
+        // (validated.paidAmount) — di runtime ini sudah number.
+        newCashOutAmount: Number(effectivePaid),
+        userId,
+      });
 
       return updatedPurchase;
     });

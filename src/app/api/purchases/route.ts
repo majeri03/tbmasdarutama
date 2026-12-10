@@ -8,6 +8,13 @@ import {
   parseSearchParams,
 } from "@/lib/utils/api";
 import { getAllPurchases, createPurchase } from "@/lib/actions/purchase.actions";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotentWebResponse,
+  replayIdempotentWebResponse,
+  releaseIdempotencyReservation,
+} from "@/lib/bot-idempotency";
 import { hasMinimumRole } from "@/lib/utils/role";
 import { PurchaseStatus } from "@prisma/client";
 
@@ -76,10 +83,43 @@ export async function POST(request: NextRequest) {
     if (!hasMinimumRole(session, "ADMIN")) return forbiddenResponse();
 
     const body = await request.json();
+
+    // FIX AUDIT (9 Des 2026, LOG-302): dedupe server — retry PO yang
+    // sama (double-tap / jaringan putus) membuat PO ganda + utang
+    // supplier ganda. Pola yang sama seperti POST /api/sales (ronde 2).
+    const idemKey = getIdempotencyKey(request, body);
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, "/api/purchases", body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentWebResponse(idem);
+    if (idem?.kind === "conflict")
+      return errorResponse(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    if (idem?.kind === "processing")
+      return errorResponse(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+
     const result = await createPurchase(body, session);
 
     if (!result.success) {
+      // FIX AUDIT (9 Des 2026, LOG-307): lepas reservasi (lihat /api/sales).
+      if (idemKey) await releaseIdempotencyReservation(idemKey, "/api/purchases", body);
       return errorResponse(result.error || "Gagal membuat Purchase Order.", 400);
+    }
+
+    if (idemKey) {
+      await saveIdempotentWebResponse(
+        idemKey,
+        "/api/purchases",
+        body,
+        201,
+        result.data,
+        result.message
+      );
     }
 
     return successResponse(result.data, result.message, 201);

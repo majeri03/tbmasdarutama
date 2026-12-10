@@ -1,23 +1,13 @@
-import { format } from "date-fns";
-import { id } from "date-fns/locale";
+// FIX AUDIT (9 Des 2026, LOG-506/C-017): duplikat format dihapus —
+import { formatRupiah, formatTanggalWita, formatTanggalJamWita } from "@/lib/pure/format-id";
 
-export const formatCurrency = (amount: number): string => {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    minimumFractionDigits: 0,
-  }).format(amount);
-};
+export const formatCurrency = (amount: number): string => formatRupiah(amount);
 
-export const formatDate = (date: Date | string): string => {
-  const dateObj = typeof date === "string" ? new Date(date) : date;
-  return format(dateObj, "dd MMMM yyyy", { locale: id });
-};
+// FIX AUDIT (9 Des 2026, LOG-507): tanggal invalid -> "-" (dulu date-fns
+// melempar RangeError "Invalid time value").
+export const formatDate = (date: Date | string): string => formatTanggalWita(date);
 
-export const formatDateTime = (date: Date | string): string => {
-  const dateObj = typeof date === "string" ? new Date(date) : date;
-  return format(dateObj, "dd MMM yyyy HH:mm", { locale: id });
-};
+export const formatDateTime = (date: Date | string): string => formatTanggalJamWita(date);
 
 const WITA_TIME_ZONE = "Asia/Makassar";
 

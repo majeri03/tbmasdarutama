@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { DeliveryStatus, Prisma,  PaymentMethod  } from "@prisma/client";
@@ -168,8 +169,12 @@ export async function getAllDeliveryOrders(filters?: {
 
     if (filters?.dateFrom || filters?.dateTo) {
       where.deliveryDate = {};
-      if (filters.dateFrom) where.deliveryDate.gte = filters.dateFrom;
-      if (filters.dateTo) where.deliveryDate.lte = filters.dateTo;
+      // FIX AUDIT (9 Des 2026, LOG-502): "sampai tanggal X" memakai
+      // batas hari kalender WITA — dateFrom = awal hari, dateTo = akhir
+      // hari. Dulu dateTo mentah (tengah malam) mengecualikan hampir
+      // seluruh hari X dari daftar.
+      if (filters.dateFrom) where.deliveryDate.gte = witaDayStartUtc(filters.dateFrom);
+      if (filters.dateTo) where.deliveryDate.lte = witaDayEndUtc(filters.dateTo);
     }
 
     // Default 50 baris terbaru (dashboard web tidak punya pager UI);
@@ -530,21 +535,30 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
 
     // OPTIMISASI: PERSIAPAN DATA (PRE-CALCULATION)
     
-    // A. Ambil info harga & konversi untuk semua item sekaligus
+    // A. Ambil info harga & konversi untuk semua item sekaligus.
+    // FIX AUDIT (9 Des 2026, LOG-103): ambil juga satuan PRIMER tiap
+    // produk — snapshot HPP butuh harga beli primer (bukan harga beli
+    // satuan jual, yang bisa berbeda skala).
     const productUnits = await prisma.productUnit.findMany({
       where: {
         productId: { in: validated.items.map((i) => i.productId) },
-        unitId: { in: validated.items.map((i) => i.unitId) },
+        OR: [
+          { unitId: { in: validated.items.map((i) => i.unitId) } },
+          { isPrimary: true },
+        ],
       },
     });
 
     // Map untuk akses cepat (Supaya tidak query berulang)
-    const unitMap = new Map<string, { sellPrice: number; conversionValue: number }>();
+    const unitMap = new Map<string, { sellPrice: number; conversionValue: number; buyPrice: number }>();
+    const primaryBuyMap = new Map<string, number>();
     productUnits.forEach((pu) => {
       unitMap.set(`${pu.productId}-${pu.unitId}`, {
         sellPrice: Number(pu.sellPrice),
         conversionValue: Number(pu.conversionValue),
+        buyPrice: Number(pu.buyPrice),
       });
+      if (pu.isPrimary) primaryBuyMap.set(pu.productId, Number(pu.buyPrice));
     });
 
     // B. Siapkan variable data dengan TIPE EKSPLISIT (Fix Error TypeScript)
@@ -558,6 +572,7 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
       unitPrice: number;
       subtotal: number;
       discount: number;
+      buyPrice: number;
     }[] = [];
 
     // C. Loop Kalkulasi (Tanpa Query Database)
@@ -571,6 +586,11 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
       const subtotal = unitData.sellPrice * item.quantity;
       grandTotal += subtotal;
 
+      // FIX AUDIT (9 Des 2026, LOG-103): snapshot HPP per satuan jual =
+      // harga beli primer / conversionValue (sama seperti prepareCheckoutItems).
+      const primaryBuy = primaryBuyMap.get(item.productId) ?? unitData.buyPrice;
+      const buyPrice = primaryBuy / (unitData.conversionValue || 1);
+
       // Masukkan ke array Sale Items
       saleItemsData.push({
         productId: item.productId,
@@ -579,6 +599,7 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
         unitPrice: unitData.sellPrice,
         subtotal: subtotal,
         discount: 0,
+        buyPrice,
       });
 
     }

@@ -1,4 +1,4 @@
-import { format } from "date-fns";
+import { formatTanggalJamSingkatWita } from "@/lib/pure/format-id";
 import { formatCurrency } from "./pos-helpers";
 
 // XSS fix (Nov 2026): teks dari database (nama pelanggan/produk/toko)
@@ -109,6 +109,19 @@ function numberToWords(num: number): string {
         const rest = num % 1000000;
         return numberToWords(million) + " Juta" + (rest !== 0 ? " " + numberToWords(rest) : "");
     }
+    // FIX AUDIT (9 Des 2026, LOG-703): dulu mentok di Rp 1 miliar
+    // ("Angka terlalu besar Rupiah" di struk) — padahal jalur PDF/bot
+    // sudah menangani nilai besar. Perpanjang ke miliar + triliun.
+    if (num < 1000000000000) {
+        const billion = Math.floor(num / 1000000000);
+        const rest = num % 1000000000;
+        return numberToWords(billion) + " Miliar" + (rest !== 0 ? " " + numberToWords(rest) : "");
+    }
+    if (num < 1000000000000000) {
+        const trillion = Math.floor(num / 1000000000000);
+        const rest = num % 1000000000000;
+        return numberToWords(trillion) + " Triliun" + (rest !== 0 ? " " + numberToWords(rest) : "");
+    }
     return "Angka terlalu besar";
 }
 
@@ -121,7 +134,10 @@ export const generateInvoiceHtml = (sale: InvoiceData, storeSetting: StoreSettin
     // bayar apa pun) — bukan hanya TRANSFER. Surat jalan tidak pernah memakai
     // ini karena showPrices = false untuk SURAT_JALAN.
     const hasBankInfo = Boolean((storeSetting?.bankAccount || "").trim());
-    const dateStr = format(new Date(sale.saleDate), "dd/MM/yyyy HH:mm");
+    // FIX AUDIT (9 Des 2026, LOG-703): tanggal struk WITA — dulu zona
+    // lokal runtime (UTC di Vercel), bisa beda hari dengan PDF bot
+    // untuk transaksi 00:00–07:59 WITA.
+    const dateStr = formatTanggalJamSingkatWita(new Date(sale.saleDate));
     
     const layoutType = customLayout?.layoutType || storeSetting?.invoiceLayoutType || "STRUK_KECIL";
     const isThermal = layoutType === "STRUK_KECIL";
@@ -579,7 +595,15 @@ export const printInvoice = (sale: InvoiceData, storeSetting: StoreSetting, cust
                             var w = pg.getAttribute('data-paper') || '80mm';
                             pg.textContent = '@page { size: ' + w + ' ' + hMm + 'mm; margin: 0; }';
                         }
-                    } catch (e) {}
+                    } catch (e) {
+                        // FIX AUDIT (9 Des 2026, LOG-511): pengukuran gagal
+                        // JANGAN ditelan diam-diam — dulu window.print()
+                        // tetap jalan dengan @page default dan struk bisa
+                        // terpotong tanpa pesan. Fallback eksplisit 80mm.
+                        var fb = document.getElementById('thermal-page');
+                        if (fb) fb.textContent = '@page { size: 80mm auto; margin: 0; }';
+                        console.warn('[PRINT] Pengukuran halaman gagal, pakai @page 80mm auto:', e);
+                    }
                     window.print();
                 }, 500);
             };

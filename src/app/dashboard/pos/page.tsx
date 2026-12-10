@@ -31,6 +31,11 @@ import { useModalChrome } from "@/components/ui/useModalChrome";
 export default function POSPage() {
     // States
     const [products, setProducts] = useState<POSProduct[]>([]);
+    // FIX AUDIT (9 Des 2026, LOG-605): paginasi katalog POS — dulu hanya
+    // 20 produk pertama yang tampil tanpa cara memuat sisanya.
+    const [hasMoreProducts, setHasMoreProducts] = useState(false);
+    const [isLoadingMoreProducts, setIsLoadingMoreProducts] = useState(false);
+    const [productSearch, setProductSearch] = useState("");
     const [cartItems, setCartItems] = useState<CartItem[]>([]);
     const [selectedCustomer, setSelectedCustomer] = useState<POSCustomer | null>(null);
     const [discount, setDiscount] = useState(0);
@@ -140,15 +145,27 @@ export default function POSPage() {
         }
     }, []);
 
-    // Load products
-    const loadProducts = useCallback(async (search?: string) => {
-        setIsLoadingProducts(true);
-        const result = await getPOSProducts(search);
-        if (result.success && result.data) {
-            setProducts(result.data);
+    // Load products — `append` = muat halaman berikut (tombol "Muat lebih
+    // banyak"), kalau tidak = halaman pertama (ganti pencarian / refresh).
+    const loadProducts = useCallback(async (search?: string, append = false) => {
+        if (append) {
+            setIsLoadingMoreProducts(true);
+        } else {
+            setIsLoadingProducts(true);
         }
-        setIsLoadingProducts(false);
-    }, []);
+        const skip = append ? products.length : 0;
+        const result = await getPOSProducts(search, undefined, skip);
+        if (result.success && result.data) {
+            setProducts((prev) => (append ? [...prev, ...result.data!] : result.data!));
+            setHasMoreProducts(result.hasMore ?? false);
+            if (!append) setProductSearch(search ?? "");
+        }
+        if (append) {
+            setIsLoadingMoreProducts(false);
+        } else {
+            setIsLoadingProducts(false);
+        }
+    }, [products.length]);
     // Handle mobile cart modal
     useEffect(() => {
         const handleOpenMobileCart = () => {
@@ -365,11 +382,16 @@ export default function POSPage() {
         showToast("Satuan diperbarui", "success");
     }
         // Handle update discount
+        // FIX AUDIT (9 Des 2026, LOG-111): diskon dijepit ke
+        // [0, harga kotor] supaya subtotal tidak negatif di keranjang —
+        // server menjepit yang sama di prepareCheckoutItems.
         const handleUpdateDiscount = (productId: string, unitId: string, discount: number) => {
             const updatedItems = cartItems.map((item) => {
                 if (item.productId === productId && item.unitId === unitId) {
-                    const newSubtotal = item.quantity * item.unitPrice - discount;
-                    return { ...item, discount, subtotal: newSubtotal };
+                    const gross = item.quantity * item.unitPrice;
+                    const safeDiscount = Math.min(Math.max(discount, 0), gross);
+                    const newSubtotal = gross - safeDiscount;
+                    return { ...item, discount: safeDiscount, subtotal: newSubtotal };
                 }
                 return item;
             });
@@ -497,6 +519,22 @@ export default function POSPage() {
                             onAddToCart={handleAddToCart}
                             isLoading={isLoadingProducts}
                         />
+                        {hasMoreProducts && products.length > 0 && (
+                            <div className="flex justify-center mt-4">
+                                <button
+                                    type="button"
+                                    onClick={() => loadProducts(productSearch, true)}
+                                    disabled={isLoadingMoreProducts}
+                                    className="btn-secondary inline-flex items-center gap-2"
+                                >
+                                    {isLoadingMoreProducts ? (
+                                        <>Memuat...</>
+                                    ) : (
+                                        <>Muat lebih banyak produk</>
+                                    )}
+                                </button>
+                            </div>
+                        )}
                     </div>
 
                     {/* Checkout + Hold Cart Buttons (Floating) */}

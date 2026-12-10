@@ -20,6 +20,7 @@ import {
 import {
   getClientIp,
   isRateLimited,
+  isRateLimitedOrError,
   recordRateLimitHit,
 } from "@/lib/utils/rate-limit";
 
@@ -76,7 +77,10 @@ export async function changePassword(formData: {
     // dengan sesi curian. Sekarang sama seperti route API-nya: 10x/jam
     // per user (hitungan di DB, tabel rate_limits).
     const changePwKey = `changepw-action:user:${session.user.id}`;
-    if (await isRateLimited(changePwKey, CHANGE_PW_MAX_ATTEMPTS, CHANGE_PW_WINDOW_MS)) {
+    // FIX AUDIT (9 Des 2026, LOG-314): fail-CLOSED — cek error karena DB
+    // juga ditolak (lihat rate-limit.ts).
+    const changePwCheck = await isRateLimitedOrError(changePwKey, CHANGE_PW_MAX_ATTEMPTS, CHANGE_PW_WINDOW_MS);
+    if (changePwCheck.error || changePwCheck.limited) {
       return { success: false, error: "Terlalu banyak percobaan ganti password. Coba lagi 1 jam lagi." };
     }
     await recordRateLimitHit(changePwKey, CHANGE_PW_WINDOW_MS);
@@ -272,15 +276,25 @@ export async function resetPassword(
     // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-    // Update password + cabut semua token mobile lama (tokenVersion naik).
-    await prisma.user.update({
-      where: { id: resetToken.userId },
-      data: { password: hashedPassword, tokenVersion: { increment: 1 } },
-    });
-
-    // Delete used token
-    await prisma.passwordResetToken.delete({
-      where: { id: resetToken.id },
+    // FIX AUDIT (9 Des 2026, LOG-313): konsumsi token + update password
+    // ATOMIK dalam satu transaksi — dulu update lalu delete berurutan,
+    // jadi dua pemakaian token yang sama persis bersamaan bisa lolos
+    // berdua. Di sini token dihapus DULU di dalam transaksi: pemakaian
+    // kedua mendapat P2025 (token sudah hilang) dan transaksinya
+    // di-rollback, jadi password tidak berubah dua kali.
+    // tx bertipe Prisma.TransactionClient, tapi client belum ter-generate
+    // di sandbox (lihat juga tsc); setelah `npx prisma generate` di laptop,
+    // anotasi any ini bisa diganti tipe aslinya.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await prisma.$transaction(async (tx: any) => {
+      await tx.passwordResetToken.delete({
+        where: { id: resetToken.id },
+      });
+      // Update password + cabut semua token mobile lama (tokenVersion naik).
+      await tx.user.update({
+        where: { id: resetToken.userId },
+        data: { password: hashedPassword, tokenVersion: { increment: 1 } },
+      });
     });
 
     return { success: true, message: "Password berhasil direset" };

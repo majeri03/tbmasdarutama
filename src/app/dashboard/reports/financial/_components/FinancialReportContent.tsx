@@ -60,7 +60,6 @@ export default function FinancialReportContent({ data, dateFrom, dateTo }: Finan
           { label: "HPP (COGS)", value: formatCurrency(summary.totalCOGS) },
           { label: "Laba Kotor", value: formatCurrency(summary.grossProfit) },
           { label: "Margin Laba", value: `${summary.grossProfitMargin.toFixed(2)}%` },
-          { label: "Laba Bersih", value: formatCurrency(summary.netProfit) },
         ]}
       />
 
@@ -104,10 +103,10 @@ export default function FinancialReportContent({ data, dateFrom, dateTo }: Finan
               <td className="py-3 px-4">Laba Kotor</td>
               <td className="py-3 px-4 text-right tabular-nums">{formatCurrency(summary.grossProfit)}</td>
             </tr>
-            <tr className="border-t-2 border-white/40 print:border-[#111111] font-bold text-lg">
-              <td className="py-4 px-4">LABA BERSIH</td>
-              <td className="report-total-red py-4 px-4 text-right tabular-nums text-[#E5484D] print:text-red-900">{formatCurrency(summary.netProfit)}</td>
-            </tr>
+            {/* FIX AUDIT (9 Des 2026, LOG-108): baris "LABA BERSIH"
+            dihapus — nilainya identik dengan Laba Kotor (netProfit =
+            grossProfit, belum ada beban operasional yang dicatat),
+            jadi baris itu hanya duplikat dengan label menyesatkan. */}
           </tbody>
         </table>
       </div>

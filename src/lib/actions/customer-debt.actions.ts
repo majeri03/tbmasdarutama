@@ -7,6 +7,8 @@ import { DebtStatus, Prisma } from "@prisma/client";
 import { addPaymentSchema, AddPaymentInput } from "@/lib/validations/customer-debt.schema";
 import { requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession } from "@/lib/utils/role";
 import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
+import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
+import { witaTomorrowStartUtc } from "@/lib/pure/wita-days";
 
 //GET ALL CUSTOMER DEBTS
 export async function getAllCustomerDebts(filters?: {
@@ -46,8 +48,12 @@ export async function getAllCustomerDebts(filters?: {
 
     if (filters?.dateFrom || filters?.dateTo) {
       where.createdAt = {};
-      if (filters.dateFrom) where.createdAt.gte = filters.dateFrom;
-      if (filters.dateTo) where.createdAt.lte = filters.dateTo;
+      // FIX AUDIT (9 Des 2026, LOG-502): "sampai tanggal X" memakai
+      // batas hari kalender WITA — dateFrom = awal hari, dateTo = akhir
+      // hari. Dulu dateTo mentah (tengah malam) mengecualikan hampir
+      // seluruh hari X dari daftar.
+      if (filters.dateFrom) where.createdAt.gte = witaDayStartUtc(filters.dateFrom);
+      if (filters.dateTo) where.createdAt.lte = witaDayEndUtc(filters.dateTo);
     }
 
     // Default 50 baris terbaru (dashboard web tidak punya pager UI);
@@ -480,7 +486,7 @@ export async function addCustomerDebtPayment(input: AddPaymentInput, externalSes
 
     return {
       success: true,
-      message: `Payment of Rp ${validated.amount.toLocaleString()} recorded successfully`,
+      message: `Pembayaran Rp ${validated.amount.toLocaleString("id-ID")} berhasil dicatat`,
       data: {
         ...result.debt,
         totalDebt: Number(result.debt.totalDebt),
@@ -490,10 +496,16 @@ export async function addCustomerDebtPayment(input: AddPaymentInput, externalSes
     };
   } catch (error) {
     console.error("Error adding payment:", error);
+    // FIX AUDIT (9 Des 2026, LOG-309): pesan ZodError mentah (string JSON
+    // berbahasa Inggris) jangan diteruskan ke client — petakan ke satu
+    // pesan Indonesia generik seperti toClientError di purchase.actions.ts.
+    if (error instanceof Error && error.name === "ZodError") {
+      return { success: false, error: "Data tidak valid." };
+    }
     if (error instanceof Error) {
       return { success: false, error: error.message };
     }
-    return { success: false, error: "Failed to add payment" };
+    return { success: false, error: "Gagal mencatat pembayaran" };
   }
 }
 
@@ -558,8 +570,11 @@ export async function updateOverdueDebts() {
     return { success: true, skipped: true, message: "Overdue update dilewati (butuh ADMIN)" };
   }
   try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // FIX AUDIT (9 Des 2026, LOG-403): batas "jatuh tempo" = hari kalender
+    // WITA — utang dibalik OVERDUE mulai tanggal jatuh temponya sendiri
+    // (dueDate < awal hari WITA berikutnya). Dulu tengah malam zona
+    // server (UTC = 08:00 WITA), jadi flip tertinggal dari push/email.
+    const today = witaTomorrowStartUtc(new Date());
 
     const res = await prisma.customerDebt.updateMany({
       where: {
@@ -599,8 +614,8 @@ export async function updateAllOverdueDebts(options?: { force?: boolean }) {
     return { success: true, skipped: true, message: "Overdue update dilewati (butuh ADMIN)" };
   }
   try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // FIX AUDIT (9 Des 2026, LOG-403): lihat updateOverdueDebts di atas.
+    const today = witaTomorrowStartUtc(new Date());
     const where = {
       dueDate: { lt: today },
       status: { in: [DebtStatus.UNPAID, DebtStatus.PARTIAL] },
