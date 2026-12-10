@@ -23,7 +23,11 @@ import { creditDueDate } from "@/lib/pure/wita-days";
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
 
 // Jumlah produk per halaman POS (LOG-605).
-export const POS_PAGE_SIZE = 20;
+// Sengaja TIDAK di-export: file ini "use server", dan Next.js hanya
+// mengizinkan export fungsi async dari file server action — export const
+// angka di sini membuat SELURUH modul gagal di-build Vercel
+// ("The module has no exports at all", PR #5).
+const POS_PAGE_SIZE = 20;
 
 // Get products for POS — paginasi berbasis skip (LOG-605).
 // Dulu `take: 20` tanpa skip/cursor: toko dengan >20 produk tidak pernah
