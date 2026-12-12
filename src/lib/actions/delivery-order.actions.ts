@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import prisma from "@/lib/prisma";
@@ -30,6 +31,7 @@ import {
   subtractSaleQuantities,
 } from "@/lib/utils/stock-units";
 import { nextInvoiceNumber, invoiceNumberSuffix } from "@/lib/pure/invoice-number";
+import { deliveryItemsFromSaleItems } from "@/lib/pure/delivery-reconciliation";
 
 // WS-4 (26 Nov 2026): plat kendaraan adalah TURUNAN sopir — DO tidak
 // boleh menyimpan sopir A dengan plat sopir B. API create DO hanya
@@ -138,7 +140,7 @@ export async function getAllDeliveryOrders(filters?: {
   page?: number;
   limit?: number;
 }, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     // FIX PENTEST (22 Nov 2026, L27): requirePermission dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
@@ -322,7 +324,7 @@ export async function getDeliveryOrderStatistics() {
 
 //    GET DELIVERY ORDER BY ID   
 export async function getDeliveryOrderById(id: string, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     // FIX PENTEST (22 Nov 2026, L27): requirePermission dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
@@ -437,8 +439,9 @@ async function generateInvoiceNumber(tx: Prisma.TransactionClient) {
 
 export async function createDeliveryOrder(input: CreateDeliveryOrderInput, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -455,55 +458,23 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
     const pairError = await validateDriverVehiclePair(validated.driver, validated.vehicle);
     if (pairError) return { success: false, error: pairError };
 
-    // 2. VALIDASI STOK (FIX QA B-1: konversi DIBAGI ke satuan utama, agregat
-    // per produk supaya 2 baris produk yang sama tidak lolos sendiri-sendiri)
-    {
-      const productIds = Array.from(new Set(validated.items.map((it) => it.productId)));
-      const checkProducts = await prisma.product.findMany({
-        where: { id: { in: productIds } },
-        select: {
-          id: true,
-          name: true,
-          currentStock: true,
-          productUnits: { include: { unit: true } },
-        },
-      });
-      const needByProduct = new Map<string, number>();
-      for (const item of validated.items) {
-        const product = checkProducts.find((p) => p.id === item.productId);
-        if (!product) {
-          return { success: false, error: `Produk tidak ditemukan: ${item.productId}` };
-        }
-        const itemUnit = product.productUnits.find((pu) => pu.unitId === item.unitId);
-        if (!itemUnit) {
-          return { success: false, error: `Satuan tidak valid untuk produk: ${product.name}` };
-        }
-        let qtyPrimary: number;
-        try {
-          qtyPrimary = primaryQuantityOrThrow({
-            quantity: item.quantity,
-            conversionValue: Number(itemUnit.conversionValue),
-            productName: product.name,
-            unitName: itemUnit.unit?.name || "satuan",
-          });
-        } catch (e) {
-          return { success: false, error: e instanceof Error ? e.message : "Item tidak valid." };
-        }
-        needByProduct.set(item.productId, (needByProduct.get(item.productId) || 0) + qtyPrimary);
-      }
-      for (const [productId, need] of needByProduct.entries()) {
-        const product = checkProducts.find((p) => p.id === productId)!;
-        if (Number(product.currentStock) < need) {
-          return {
-            success: false,
-            error: `Stok ${product.name} tidak cukup. Tersedia: ${product.currentStock} (satuan utama), Butuh: ${need}`,
-          };
-        }
-      }
-    }
+    // 2. TENTUKAN ITEM EFEKTIF (12 Des 2026, bug DO hanya 1 item).
+    // DO terikat sale: isi DO diturunkan server dari saleItems —
+    // payload items klien TIDAK lagi menentukan isi DO, jadi payload
+    // parsial (klien APK/bot, atau kasir menghapus baris karena cek
+    // stok dobel) tidak bisa membuat DO 1 item yang mengunci sisa
+    // barang selamanya (DeliveryOrder.saleId @unique).
+    // DO manual tanpa sale: item efektif = payload, perilaku persis
+    // seperti sebelumnya (cek stok + auto-invoice + hutang di bawah).
+    let effectiveItems: {
+      productId: string;
+      unitId: string;
+      quantity: number;
+      notes?: string | null;
+    }[] = validated.items;
 
-    // 3. Cek Duplikasi Sale ID + validasi sale yang dipilih
     if (validated.saleId) {
+      // 3. Cek Duplikasi Sale ID + validasi sale yang dipilih
       const existingDO = await prisma.deliveryOrder.findFirst({
         where: { saleId: validated.saleId },
       });
@@ -513,7 +484,15 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
       // invoice pelanggan lain).
       const sale = await prisma.sale.findUnique({
         where: { id: validated.saleId },
-        select: { id: true, customerId: true, status: true },
+        select: {
+          id: true,
+          customerId: true,
+          status: true,
+          saleItems: {
+            select: { productId: true, unitId: true, quantity: true },
+            orderBy: { createdAt: "asc" },
+          },
+        },
       });
       if (!sale) return { success: false, error: "Transaksi penjualan tidak ditemukan." };
       if (sale.status === "CANCELLED" || sale.status === "RETURN") {
@@ -522,14 +501,69 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
       if (sale.customerId !== validated.customerId) {
         return { success: false, error: "Penjualan yang dipilih milik pelanggan lain." };
       }
-      // 3b. FIX AUDIT (7 Des 2026, WEB-LOG-03): item DO harus cocok
-      // dengan item sale (produk & qty dalam satuan utama) — sama
-      // seperti jalur bot. Dulu DO web juga tidak mencocokkan item ke
-      // sale, jadi barang di luar sale bisa terkirim tanpa potong stok.
+      effectiveItems = deliveryItemsFromSaleItems(sale.saleItems);
+      if (effectiveItems.length === 0) {
+        return { success: false, error: "Transaksi penjualan tidak punya item barang." };
+      }
+      // 3b. Pertahanan lapis kedua (FIX AUDIT 7 Des 2026, WEB-LOG-03 +
+      // cek kelengkapan 12 Des 2026): item efektif harus persis sama
+      // dengan sale dalam satuan utama. Karena item diturunkan dari
+      // sale sendiri, ini hanya gagal bila data master satuan rusak.
       try {
-        await validateDeliveryItemsAgainstSale(prisma, validated.saleId, validated.items);
+        await validateDeliveryItemsAgainstSale(prisma, validated.saleId, effectiveItems);
       } catch (e) {
         return { success: false, error: e instanceof Error ? e.message : "Item surat jalan tidak cocok dengan penjualan." };
+      }
+      // Cek kecukupan stok DILEWATI khusus DO terikat sale (cermin
+      // bot v2.9.10): stok sudah dipotong saat penjualan dibuat,
+      // validasi di sini menghitung dobel dan bisa menolak DO yang sah
+      // (kasir lalu menghapus baris supaya lolos -> DO parsial).
+    } else {
+      // 2. VALIDASI STOK (FIX QA B-1: konversi DIBAGI ke satuan utama, agregat
+      // per produk supaya 2 baris produk yang sama tidak lolos sendiri-sendiri)
+      {
+        const productIds = Array.from(new Set(effectiveItems.map((it) => it.productId)));
+        const checkProducts = await prisma.product.findMany({
+          where: { id: { in: productIds } },
+          select: {
+            id: true,
+            name: true,
+            currentStock: true,
+            productUnits: { include: { unit: true } },
+          },
+        });
+        const needByProduct = new Map<string, number>();
+        for (const item of effectiveItems) {
+          const product = checkProducts.find((p) => p.id === item.productId);
+          if (!product) {
+            return { success: false, error: `Produk tidak ditemukan: ${item.productId}` };
+          }
+          const itemUnit = product.productUnits.find((pu) => pu.unitId === item.unitId);
+          if (!itemUnit) {
+            return { success: false, error: `Satuan tidak valid untuk produk: ${product.name}` };
+          }
+          let qtyPrimary: number;
+          try {
+            qtyPrimary = primaryQuantityOrThrow({
+              quantity: item.quantity,
+              conversionValue: Number(itemUnit.conversionValue),
+              productName: product.name,
+              unitName: itemUnit.unit?.name || "satuan",
+            });
+          } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : "Item tidak valid." };
+          }
+          needByProduct.set(item.productId, (needByProduct.get(item.productId) || 0) + qtyPrimary);
+        }
+        for (const [productId, need] of needByProduct.entries()) {
+          const product = checkProducts.find((p) => p.id === productId)!;
+          if (Number(product.currentStock) < need) {
+            return {
+              success: false,
+              error: `Stok ${product.name} tidak cukup. Tersedia: ${product.currentStock} (satuan utama), Butuh: ${need}`,
+            };
+          }
+        }
       }
     }
 
@@ -541,9 +575,9 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
     // satuan jual, yang bisa berbeda skala).
     const productUnits = await prisma.productUnit.findMany({
       where: {
-        productId: { in: validated.items.map((i) => i.productId) },
+        productId: { in: effectiveItems.map((i) => i.productId) },
         OR: [
-          { unitId: { in: validated.items.map((i) => i.unitId) } },
+          { unitId: { in: effectiveItems.map((i) => i.unitId) } },
           { isPrimary: true },
         ],
       },
@@ -576,7 +610,7 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
     }[] = [];
 
     // C. Loop Kalkulasi (Tanpa Query Database)
-    for (const item of validated.items) {
+    for (const item of effectiveItems) {
       const unitKey = `${item.productId}-${item.unitId}`;
       const unitData = unitMap.get(unitKey);
 
@@ -686,7 +720,7 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
           status: "PENDING",
           createdById: userId,
           deliveryItems: {
-            create: validated.items.map((item) => ({
+            create: effectiveItems.map((item) => ({
               productId: item.productId,
               unitId: item.unitId,
               quantity: item.quantity,
@@ -764,8 +798,9 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput, exter
 //    UPDATE DELIVERY STATUS   
 export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -1061,7 +1096,7 @@ export async function updateDeliveryOrder(
   externalSession?: AuthSession | null
 ) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -1191,8 +1226,9 @@ export async function updateDeliveryOrder(
 //    DELETE DELIVERY ORDER   
 export async function deleteDeliveryOrder(id: string, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -1358,8 +1394,9 @@ export async function deleteDeliveryOrder(id: string, externalSession?: AuthSess
 //                  CANCEL DELIVERY ORDER (BATALKAN TRANSAKSI)
 export async function cancelDeliveryOrder(id: string, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) return { success: false, error: "Unauthorized" };
 
     // FIX PENTEST (22 Nov 2026, H5): pembatalan DO khusus ADMIN+ (efek
@@ -1476,8 +1513,9 @@ export async function addDeliveryPhoto(
   externalSession?: AuthSession | null
 ) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -1597,8 +1635,9 @@ export async function deleteDeliveryPhoto(
   externalSession?: AuthSession | null
 ) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }

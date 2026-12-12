@@ -218,7 +218,10 @@ export type DeliveryReconciliationItem = {
  * - aggregatePrimaryByProduct: agregasi qty-per-produk dalam satuan
  *   utama (DIBAGI conversionValue, harus bulat — sama seperti checkout).
  * - validateDeliveryItemsAgainstSale: tolak pembuatan DO bila ada produk
- *   yang tidak ada di sale, atau qty-nya melebihi qty sale produk itu.
+ *   yang tidak ada di sale, qty-nya melebihi qty sale produk itu, atau
+ *   DO tidak memuat SELURUH barang sale (cek kelengkapan 12 Des 2026 —
+ *   DO parsial mengunci sisa barang karena DeliveryOrder.saleId @unique;
+ *   isi DO terikat sale kini diturunkan server dari saleItems).
  * - subtractSaleQuantities: kurangi kebutuhan stok DO dengan qty sale
  *   (per produk, satuan utama); selisih <= 0 dihapus dari map, jadi
  *   DELIVERED hanya memotong selisihnya. Dipakai HANYA bila sale sudah

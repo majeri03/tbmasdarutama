@@ -14,7 +14,21 @@ import { EditDeliveryOrderModal } from "./EditDeliveryOrderModal";
 import { DeleteDeliveryDialog } from "./DeleteDeliveryDialog";
 import { printDeliveryOrder } from "@/lib/utils/delivery-order-generator";
 import { useToast, Toast } from "@/components/ui/toast";
-export function DeliveryOrderClient() {
+interface DeliveryOrderClientProps {
+    // Izin dari server component (page.tsx) — hanya untuk menyembunyikan
+    // tombol/opsi yang memang ditolak server, bukan gerbang keamanan.
+    canEditDeliveryOrder: boolean;
+    canDeleteDeliveryOrder: boolean;
+    canConfirmDeliveryOrder: boolean;
+    canCancelDeliveryOrder: boolean;
+}
+
+export function DeliveryOrderClient({
+    canEditDeliveryOrder,
+    canDeleteDeliveryOrder,
+    canConfirmDeliveryOrder,
+    canCancelDeliveryOrder,
+}: DeliveryOrderClientProps) {
     const [deliveryOrders, setDeliveryOrders] = useState<DeliveryOrderData[]>([]);
     const [filteredOrders, setFilteredOrders] = useState<DeliveryOrderData[]>([]);
     const [statistics, setStatistics] = useState({
@@ -288,6 +302,8 @@ export function DeliveryOrderClient() {
 
             {/* Table */}
             <DeliveryOrderTable
+                canEditDeliveryOrder={canEditDeliveryOrder}
+                canDeleteDeliveryOrder={canDeleteDeliveryOrder}
                 deliveryOrders={filteredOrders}
                 onView={handleView}
                 onUpdateStatus={handleUpdateStatus}
@@ -321,6 +337,8 @@ export function DeliveryOrderClient() {
                 }}
                 onSuccess={handleSuccess}
                 deliveryOrder={selectedOrder}
+                canConfirmDeliveryOrder={canConfirmDeliveryOrder}
+                canCancelDeliveryOrder={canCancelDeliveryOrder}
                 // FIX WS-H (item 118/120): oper showToast client supaya
                 // toast dari dalam modal benar-benar tampil (useToast()
                 // lokal di modal tidak dirender).

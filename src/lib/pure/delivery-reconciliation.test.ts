@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   validateDeliveryMaps,
+  deliveryItemsFromSaleItems,
   subtractSaleQuantitiesPure,
   type QtyByProduct,
 } from "./delivery-reconciliation";
@@ -14,13 +15,31 @@ function map(
 }
 
 describe("validateDeliveryMaps (WEB-LOG-03)", () => {
-  it("lolos bila item DO subset dari sale", () => {
+  it("lolos bila item DO persis sama dengan sale", () => {
     expect(() =>
       validateDeliveryMaps(
         map([["p1", 6, "Semen"], ["p2", 3, "Pasir"]]),
-        map([["p1", 4, "Semen"]])
+        map([["p1", 6, "Semen"], ["p2", 3, "Pasir"]])
       )
     ).not.toThrow();
+  });
+  // 12 Des 2026 (bug DO hanya 1 item): subset DULU lolos, sekarang
+  // ditolak — DO parsial mengunci sisa barang selamanya (saleId @unique).
+  it("menolak DO subset dari sale (produk sale hilang di DO)", () => {
+    expect(() =>
+      validateDeliveryMaps(
+        map([["p1", 6, "Semen"], ["p2", 3, "Pasir"]]),
+        map([["p1", 6, "Semen"]])
+      )
+    ).toThrow(/belum memuat seluruh barang penjualan.*"Pasir"/);
+  });
+  it("menolak qty DO kurang dari sale", () => {
+    expect(() =>
+      validateDeliveryMaps(
+        map([["p1", 6, "Semen"]]),
+        map([["p1", 4, "Semen"]])
+      )
+    ).toThrow(/belum memuat seluruh barang penjualan.*"Semen"/);
   });
   it("menolak produk yang tidak ada di sale", () => {
     expect(() =>
@@ -65,5 +84,30 @@ describe("subtractSaleQuantitiesPure (WEB-LOG-03)", () => {
     const need = map([["p9", 3, "Lain"]]);
     subtractSaleQuantitiesPure(need, map([["p1", 6, "Semen"]]));
     expect(need.get("p9")).toEqual({ qtyPrimary: 3, name: "Lain" });
+  });
+});
+
+describe("deliveryItemsFromSaleItems (DO lengkap dari sale, 12 Des 2026)", () => {
+  it("sale 2 item -> DO 2 item persis (urutan & qty dipertahankan, notes null)", () => {
+    expect(
+      deliveryItemsFromSaleItems([
+        { productId: "p1", unitId: "sak", quantity: 6 },
+        { productId: "p2", unitId: "m3", quantity: 3 },
+      ])
+    ).toEqual([
+      { productId: "p1", unitId: "sak", quantity: 6, notes: null },
+      { productId: "p2", unitId: "m3", quantity: 3, notes: null },
+    ]);
+  });
+  it("produk sama beda satuan tetap baris terpisah", () => {
+    expect(
+      deliveryItemsFromSaleItems([
+        { productId: "p1", unitId: "sak", quantity: 2 },
+        { productId: "p1", unitId: "kg", quantity: 50 },
+      ])
+    ).toEqual([
+      { productId: "p1", unitId: "sak", quantity: 2, notes: null },
+      { productId: "p1", unitId: "kg", quantity: 50, notes: null },
+    ]);
   });
 });

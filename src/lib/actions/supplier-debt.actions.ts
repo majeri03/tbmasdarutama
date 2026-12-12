@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
@@ -23,7 +24,7 @@ export async function getAllSupplierDebts(filters?: {
   page?: number;
   limit?: number;
 }, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     // FIX PENTEST (22 Nov 2026, L27): requirePermission dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
@@ -235,7 +236,7 @@ export async function getSupplierDebtStatistics() {
 }
 
 export async function getSupplierDebtById(id: string, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     // FIX PENTEST (22 Nov 2026, L27): requirePermission dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
@@ -347,8 +348,9 @@ function resolvePaymentDate(input: Date): Date {
 
 export async function addSupplierDebtPayment(input: AddSupplierPaymentInput, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -498,8 +500,9 @@ export async function addSupplierDebtPayment(input: AddSupplierPaymentInput, ext
 
 export async function deleteSupplierDebt(id: string, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }

@@ -1,7 +1,7 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
-import { auth } from "@/lib/auth";
 import { type AuthSession } from "../utils/role";
 
 export interface FleetVehicleOption {
@@ -20,7 +20,7 @@ export interface FleetVehicleOption {
  */
 export async function getFleetVehicles(externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }

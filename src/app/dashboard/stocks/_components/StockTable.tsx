@@ -34,6 +34,9 @@ interface StockMovement {
 }
 
 interface StockTableProps {
+  // UI jujur (12 Des 2026): hapus movement = DELETE_STOCK_MOVEMENT
+  // (SUPER_ADMIN) — tombol disembunyikan dari role lain.
+  canDeleteStockMovement: boolean;
   movements: StockMovement[];
   currentPage: number;
   totalPages: number;
@@ -48,6 +51,7 @@ interface StockTableProps {
 }
 
 export function StockTable({
+  canDeleteStockMovement,
   movements,
   currentPage,
   totalPages,
@@ -341,14 +345,16 @@ export function StockTable({
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => onDelete(movement)}
-                          className="p-2 hover:bg-red-500/10 text-red-300 rounded-lg transition-colors"
-                          aria-label="Hapus"
-                          title="Hapus"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {canDeleteStockMovement && (
+                          <button
+                            onClick={() => onDelete(movement)}
+                            className="p-2 hover:bg-red-500/10 text-red-300 rounded-lg transition-colors"
+                            aria-label="Hapus"
+                            title="Hapus"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
