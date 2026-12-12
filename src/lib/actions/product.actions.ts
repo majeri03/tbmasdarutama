@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -275,7 +276,7 @@ export async function getProducts(
   },
   externalSession?: AuthSession | null
 ) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requirePermission(session, "VIEW_PRODUCTS");
     const {
@@ -416,7 +417,7 @@ export async function getProducts(
 
 //    GET PRODUCT BY ID   
 export async function getProductById(id: string, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requirePermission(session, "VIEW_PRODUCTS");
     const product = await prisma.product.findUnique({

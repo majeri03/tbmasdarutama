@@ -7,6 +7,11 @@ import { format } from "date-fns";
 import { id } from "date-fns/locale";
 
 interface DeliveryOrderTableProps {
+  // UI jujur (12 Des 2026): Edit = EDIT_DELIVERY_ORDER (ADMIN+),
+  // Hapus = DELETE_DELIVERY_ORDER (SUPER_ADMIN) — disembunyikan dari
+  // KASIR, server tetap menolak submit tanpa izin ini.
+  canEditDeliveryOrder: boolean;
+  canDeleteDeliveryOrder: boolean;
   deliveryOrders: DeliveryOrderData[];
   onView: (order: DeliveryOrderData) => void;
   onUpdateStatus: (order: DeliveryOrderData) => void;
@@ -35,6 +40,8 @@ const statusConfig: Record<DeliveryStatus, { label: string; className: string }>
 };
 
 export function DeliveryOrderTable({
+  canEditDeliveryOrder,
+  canDeleteDeliveryOrder,
   deliveryOrders,
   onView,
   onUpdateStatus,
@@ -167,7 +174,7 @@ export function DeliveryOrderTable({
                     >
                       <Printer className="w-4 h-4" />
                     </button>
-                    {onEdit && (
+                    {canEditDeliveryOrder && onEdit && (
                       <button
                         onClick={() => onEdit(order)}
                         className="p-2 text-stone-400 hover:bg-white/10 rounded-lg transition-colors"
@@ -192,7 +199,7 @@ export function DeliveryOrderTable({
                         <Truck className="w-4 h-4" />
                       </button>
                     )}
-                    {order.status === "PENDING" && (
+                    {canDeleteDeliveryOrder && order.status === "PENDING" && (
                       <button
                         onClick={() => onDelete(order)}
                         className="p-2 text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"

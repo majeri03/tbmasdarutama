@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import bcrypt from "bcryptjs";
@@ -142,10 +143,10 @@ async function generateInvoiceNumber(): Promise<string> {
 
 export async function createSale(data: CreateSaleInput, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): route meneruskan sesi dari
-    // getAuthenticatedUser() (mendukung token Bearer mobile). auth() hanya
-    // fallback untuk pemanggil server-action lama.
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header (cookie NextAuth / Bearer mobile)
+    // via resolveActionSession — externalSession tidak dipercaya
+    // (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     requirePermission(session, "CREATE_SALE");
 
     if (!session?.user?.id) {
@@ -438,8 +439,9 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
 
 export async function updateSale(saleId: string, data: CreateSaleInput, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     // FIX (22 Nov 2026): EDIT_SALE (ADMIN+), bukan CREATE_SALE — KASIR tidak
     // boleh mengedit transaksi penjualan apa pun.
     requirePermission(session, "EDIT_SALE");
@@ -830,7 +832,7 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
 
 export async function getSales(params?: SaleFilterInput, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return {
         success: false,
@@ -1054,8 +1056,9 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
 
 export async function cancelSale(id: string, reason: string, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     
     if (!session?.user) {
       return {
@@ -1308,7 +1311,7 @@ export async function getSalesStatistics(dateFrom?: Date, dateTo?: Date) {
 }
 // Get sale by ID for invoice preview
 export async function getSaleById(saleId: string, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     // FIX PENTEST (22 Nov 2026, L27): requirePermission dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
@@ -1611,8 +1614,9 @@ export async function getTodaySalesStats() {
 }
 export async function deleteSale(id: string, passwordInput?: string, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user?.id) {
       return { success: false, error: "Unauthorized" };
     }
@@ -1825,8 +1829,9 @@ export async function updateSaleProof(
   externalSession?: AuthSession | null
 ) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     if (!session?.user?.id) {
       return { success: false, error: "Unauthorized" };
     }

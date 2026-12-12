@@ -56,6 +56,9 @@ interface LowStockProduct {
 }
 
 interface StockClientProps {
+  // Izin dari server component (page.tsx) — hanya tampilan.
+  canAdjustStock: boolean;
+  canDeleteStockMovement: boolean;
   initialMovements: StockMovement[];
   initialTotal: number;
   initialPage: number;
@@ -74,6 +77,8 @@ interface StockClientProps {
 }
 
 export function StockClient({
+  canAdjustStock,
+  canDeleteStockMovement,
   initialMovements,
   initialTotal,
   initialPage,
@@ -157,10 +162,12 @@ export function StockClient({
             Kelola pergerakan dan monitoring stock produk
           </p>
         </div>
-        <button onClick={handleAddAdjustment} className="btn-primary">
-          <Plus className="w-5 h-5" />
-          <span>Adjustment Stock</span>
-        </button>
+        {canAdjustStock && (
+          <button onClick={handleAddAdjustment} className="btn-primary">
+            <Plus className="w-5 h-5" />
+            <span>Adjustment Stock</span>
+          </button>
+        )}
       </div>
 
       {/* Statistics */}
@@ -181,6 +188,7 @@ export function StockClient({
 
       {/* Stock Movements Table */}
       <StockTable
+        canDeleteStockMovement={canDeleteStockMovement}
         movements={initialMovements}
         currentPage={initialPage}
         totalPages={totalPages}

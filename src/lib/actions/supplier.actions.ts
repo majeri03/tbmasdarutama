@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -161,7 +162,7 @@ export async function getSuppliers(
   },
   externalSession?: AuthSession | null
 ) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requirePermission(session, "VIEW_SUPPLIERS");
     const { search = "", page = 1, limit = 10, isActive = null } = params || {};
@@ -437,7 +438,7 @@ export async function toggleSupplierStatus(id: string) {
 }
 
 export async function getSuppliersForSelect(externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requirePermission(session, "VIEW_SUPPLIERS");
     const suppliers = await prisma.supplier.findMany({
