@@ -1,6 +1,6 @@
 "use server";
 
-import { auth } from "@/lib/auth";
+import { resolveActionSession } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
 import { storeSettingSchema } from "@/lib/validations/store-setting.schema";
 import { revalidatePath } from "next/cache";
@@ -9,8 +9,9 @@ import { confirmR2File, deleteR2FileByUrl } from "@/lib/utils/r2-tracking";
 
 export async function getStoreSetting(externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     requirePermission(session, "VIEW_SETTINGS");
     const setting = await prisma.storeSetting.findFirst();
     return { success: true, data: setting };
@@ -25,8 +26,9 @@ export async function getStoreSetting(externalSession?: AuthSession | null) {
 
 export async function updateStoreSetting(formData: unknown, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     requirePermission(session, "MANAGE_STORE_SETTINGS");
 
     const validated = storeSettingSchema.parse(formData);
@@ -117,7 +119,7 @@ export async function updateStoreSetting(formData: unknown, externalSession?: Au
 // user sendiri dengan upload ulang — aksi ini TIDAK mengupload apa pun.
 export async function clearStoreLogo(externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     requirePermission(session, "MANAGE_STORE_SETTINGS");
 
     const existing = await prisma.storeSetting.findFirst();

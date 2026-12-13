@@ -1,9 +1,9 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { auth } from "@/lib/auth";
 import { requireMinimumRole, type AuthSession } from "../utils/role";
 import { NotificationService } from "@/lib/services/notification.service";
 import {
@@ -32,7 +32,7 @@ const TEST_EMAIL_WINDOW_MS = 60 * 60 * 1000;
 const TEST_EMAIL_MAX = 5;
 
 async function requireDebtAdmin(externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   if (!session?.user) throw new Error("Unauthorized");
   requireMinimumRole(session, "SUPER_ADMIN");
   return session;

@@ -16,6 +16,7 @@ import {
   withUniqueRetry,
   validateDeliveryItemsAgainstSale,
 } from "@/lib/utils/stock-units";
+import { deliveryItemsFromSaleItems } from "@/lib/pure/delivery-reconciliation";
 import { DeliveryStatus, Prisma } from "@prisma/client";
 import {
   getIdempotencyKey,
@@ -261,6 +262,11 @@ type CreateItemInput = {
  * memotong saat status jadi DELIVERED — lihat PUT). Cek stok DILEWATI
  * untuk DO terikat sale (patch v2.9.10): stok sudah dipotong saat
  * penjualan dibuat, validasi di sini menghitung dobel.
+ * Isi DO diturunkan server dari saleItems (12 Des 2026, bug DO hanya
+ * 1 item — sama seperti web createDeliveryOrder): body.items tetap
+ * divalidasi bentuknya demi kompatibilitas kontrak Madama, tapi
+ * isinya TIDAK menentukan DO, jadi payload parsial tidak bisa
+ * membuat DO 1 item yang mengunci sisa barang (saleId @unique).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -332,11 +338,14 @@ export async function POST(request: NextRequest) {
       return botErr("Catatan maksimal 1000 karakter.", 400);
 
     // Items: wajib min 1, maks 200 (sama seperti createDeliveryOrderSchema).
+    // Bentuknya tetap divalidasi demi kompatibilitas kontrak, tapi
+    // isinya tidak menentukan DO — item efektif diturunkan dari
+    // saleItems di langkah 3 di bawah (12 Des 2026).
     if (!Array.isArray(body.items) || body.items.length === 0)
       return botErr("Minimal 1 item barang wajib diisi.", 400);
     if (body.items.length > 200)
       return botErr("Maksimal 200 item barang.", 400);
-    const items: CreateItemInput[] = [];
+    const bodyItems: CreateItemInput[] = [];
     for (const raw of body.items as unknown[]) {
       const item = raw as Record<string, unknown>;
       const productId =
@@ -360,7 +369,7 @@ export async function POST(request: NextRequest) {
         itemNotes === null
       )
         return botErr("Catatan item maksimal 500 karakter.", 400);
-      items.push({ productId, unitId, quantity, notes: itemNotes });
+      bodyItems.push({ productId, unitId, quantity, notes: itemNotes });
     }
 
     // 1b. WS-4: plat harus milik sopir yang dipilih.
@@ -381,7 +390,15 @@ export async function POST(request: NextRequest) {
     // customerId diambil dari sale (bukan dari body).
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      select: { id: true, customerId: true, status: true },
+      select: {
+        id: true,
+        customerId: true,
+        status: true,
+        saleItems: {
+          select: { productId: true, unitId: true, quantity: true },
+          orderBy: { createdAt: "asc" },
+        },
+      },
     });
     if (!sale) return botErr("Transaksi penjualan tidak ditemukan.", 404);
     if (sale.status === "CANCELLED" || sale.status === "RETURN")
@@ -398,12 +415,17 @@ export async function POST(request: NextRequest) {
     if (existingDO)
       return botErr("Transaksi ini sudah dibuatkan Surat Jalan.", 400);
 
-    // 3b. FIX AUDIT (7 Des 2026, WEB-LOG-03): item DO harus cocok dengan
-    // item sale (produk & qty dalam satuan utama). Dulu DO dengan item
-    // beda/lebih banyak dari sale bisa dibuat, lalu terkirim tanpa
-    // potong stok sama sekali saat DELIVERED.
+    // Item efektif = turunan saleItems (12 Des 2026), bukan body.items.
+    const effectiveItems = deliveryItemsFromSaleItems(sale.saleItems);
+    if (effectiveItems.length === 0)
+      return botErr("Transaksi penjualan tidak punya item barang.", 400);
+
+    // 3b. Pertahanan lapis kedua (FIX AUDIT 7 Des 2026, WEB-LOG-03 +
+    // cek kelengkapan 12 Des 2026): item efektif harus persis sama
+    // dengan sale dalam satuan utama. Karena item diturunkan dari
+    // sale sendiri, ini hanya gagal bila data master satuan rusak.
     try {
-      await validateDeliveryItemsAgainstSale(prisma, saleId, items);
+      await validateDeliveryItemsAgainstSale(prisma, saleId, effectiveItems);
     } catch (e) {
       return botErr(
         e instanceof Error
@@ -443,7 +465,7 @@ export async function POST(request: NextRequest) {
               status: "PENDING",
               createdById: actorId,
               deliveryItems: {
-                create: items.map((item) => ({
+                create: effectiveItems.map((item) => ({
                   productId: item.productId,
                   unitId: item.unitId,
                   quantity: item.quantity,
@@ -489,7 +511,7 @@ export async function POST(request: NextRequest) {
         saleId,
         customerId: sale.customerId,
         status: created.status,
-        itemCount: items.length,
+        itemCount: effectiveItems.length,
         driver,
         vehicle,
       },

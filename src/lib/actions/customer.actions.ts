@@ -1,8 +1,8 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
-import { auth } from "@/lib/auth";
 import {
   createCustomerSchema,
   updateCustomerSchema,
@@ -42,8 +42,9 @@ async function generateCustomerCode(): Promise<string> {
 //   CREATE CUSTOMER  
 export async function createCustomer(data: CreateCustomerInput, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
 
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
@@ -118,8 +119,9 @@ export async function createCustomer(data: CreateCustomerInput, externalSession?
 //   UPDATE CUSTOMER  
 export async function updateCustomer(id: string, data: UpdateCustomerInput, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
 
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
@@ -208,8 +210,9 @@ export async function updateCustomer(id: string, data: UpdateCustomerInput, exte
 //   DELETE CUSTOMER  
 export async function deleteCustomer(id: string, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
 
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
@@ -284,8 +287,9 @@ export async function deleteCustomer(id: string, externalSession?: AuthSession |
 //   TOGGLE ACTIVE STATUS  
 export async function toggleCustomerStatus(id: string, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
 
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
@@ -322,7 +326,7 @@ export async function toggleCustomerStatus(id: string, externalSession?: AuthSes
 }
 //   GET ALL CUSTOMERS  
 export async function getCustomers(filters?: { status?: "ACTIVE" | "INACTIVE" }, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     // FIX PENTEST (22 Nov 2026, L27): requireMinimumRole dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
@@ -406,7 +410,7 @@ export async function getCustomers(filters?: { status?: "ACTIVE" | "INACTIVE" },
 //   Umum TIDAK bisa utang (CREDIT diblokir validatePaymentAndChange) dan
 //   TIDAK dapat poin.
 export async function ensureUmumCustomer(externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requireMinimumRole(session, "KASIR");
     const umum = await prisma.$transaction(async (tx) => {
@@ -448,7 +452,7 @@ export async function adjustCustomerPoints(
   externalSession?: AuthSession | null
 ) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }

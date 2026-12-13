@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
-import { hasMinimumRole, hasPermission, type Permission } from "@/lib/utils/role";
+import { hasMinimumRole, hasPermission, type AuthSession, type Permission } from "@/lib/utils/role";
 import { Role } from "@prisma/client";
 import { verifyMobileToken } from "@/lib/utils/jwt";
 
@@ -109,6 +109,30 @@ export async function getAuthenticatedUser() {
   }
 
   return null;
+}
+
+/**
+ * Sesi untuk server action (12 Des 2026, tutup lubang externalSession).
+ *
+ * Parameter `externalSession` SENGAJA DIABAIKAN dan tidak boleh
+ * dipercaya: file action memakai "use server", jadi klien bisa
+ * memanggil action langsung dengan argumen buatan — termasuk sesi
+ * palsu ber-role SUPER_ADMIN — dan melewati semua gerbang izin
+ * (DELIVERED memotong stok, edit sale, receive purchase, page-access,
+ * dst.). Sesi yang sah hanya boleh berasal dari kredensial yang
+ * terverifikasi server: cookie NextAuth atau Bearer mobile, keduanya
+ * dibaca getAuthenticatedUser() dari header request.
+ *
+ * Parameter dipertahankan hanya demi kompatibilitas tanda tangan
+ * caller route yang sudah ada (route meneruskan sesi hasil
+ * getAuthenticatedUser() mereka sendiri — sesi yang sama akan dibaca
+ * ulang di sini dari header, jadi perilakunya tidak berubah).
+ */
+export async function resolveActionSession(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- sengaja diabaikan, lihat komentar di atas
+  externalSession?: AuthSession | null
+) {
+  return getAuthenticatedUser();
 }
 
 /**

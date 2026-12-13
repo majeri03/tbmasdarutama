@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { revalidatePath } from "next/cache";
@@ -31,7 +32,7 @@ export async function getStockMovements(
   },
   externalSession?: AuthSession | null
 ) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   requireMinimumRole(session, "KASIR"); // All roles can view
   try {
     const page = filters?.page || 1;

@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { hasPermission } from "@/lib/utils/role";
 import { StockClient } from "./_components/StockClient";
 import {
     getStockMovements,
@@ -99,6 +100,13 @@ export default async function StockPage({ searchParams }: StockPageProps) {
     return (
         <PageGuard pageKey="stock_opname">
             <StockClient
+                // UI jujur (12 Des 2026): Adjustment = ADJUST_STOCK
+                // (ADMIN+), hapus movement = DELETE_STOCK_MOVEMENT
+                // (SUPER_ADMIN) — disembunyikan dari KASIR; gerbang
+                // server di stock.actions tetap yang menentukan.
+                // Akses baca KASIR tidak berubah.
+                canAdjustStock={hasPermission(session, "ADJUST_STOCK")}
+                canDeleteStockMovement={hasPermission(session, "DELETE_STOCK_MOVEMENT")}
                 initialMovements={movementsResult.data || []}
                 initialTotal={movementsResult.pagination?.total || 0}
                 initialPage={page}

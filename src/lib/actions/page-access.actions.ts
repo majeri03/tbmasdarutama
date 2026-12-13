@@ -1,7 +1,7 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
-import { auth } from "@/lib/auth";
 import { Role } from "@prisma/client";
 import type { AuthSession } from "@/lib/utils/role";
 import { revalidatePath } from "next/cache";
@@ -46,8 +46,9 @@ export async function initializePageAccess() {
  */
 export async function getPageAccessMatrix(externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     const role = (session?.user?.role || "").toUpperCase().replace(/[\s-]+/g, "_");
     if (!session?.user || role !== "SUPER_ADMIN") {
       return { success: false, error: "Unauthorized. Hanya SUPER_ADMIN yang diizinkan." };
@@ -71,8 +72,9 @@ export async function getPageAccessMatrix(externalSession?: AuthSession | null) 
  */
 export async function updatePageAccess(pageKey: string, role: Role, enabled: boolean, externalSession?: AuthSession | null) {
   try {
-    // FIX PENTEST (22 Nov 2026, M18): sesi dari route (Bearer mobile).
-    const session = externalSession || (await auth());
+    // Sesi dibaca ulang dari header via resolveActionSession —
+    // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
+    const session = await resolveActionSession(externalSession);
     const userRole = (session?.user?.role || "").toUpperCase().replace(/[\s-]+/g, "_");
     if (!session?.user || userRole !== "SUPER_ADMIN") {
       return { success: false, error: "Unauthorized. Hanya SUPER_ADMIN yang diizinkan." };

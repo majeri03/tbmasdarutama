@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -76,7 +77,7 @@ export async function getCategories(
   },
   externalSession?: AuthSession | null
 ) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requirePermission(session, "VIEW_CATEGORIES");
     const { 
@@ -491,7 +492,7 @@ export async function deleteSubCategory(id: string) {
 
 //GET CATEGORIES FOR SELECT
 export async function getCategoriesForSelect(externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requirePermission(session, "VIEW_CATEGORIES");
     const categories = await prisma.category.findMany({

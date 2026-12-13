@@ -1,10 +1,10 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { auth } from "@/lib/auth";
 import { requireMinimumRole, type AuthSession } from "../utils/role";
 import { calcSalesmanFee } from "../utils/salesman-fee";
 
@@ -79,7 +79,7 @@ export async function getSalesmen(
   filters?: { activeOnly?: boolean },
   externalSession?: AuthSession | null
 ) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requireMinimumRole(session, "KASIR");
     const salesmen = await prisma.salesman.findMany({
@@ -152,7 +152,7 @@ export async function listActiveSalesmen(externalSession?: AuthSession | null) {
 
 //   GET SALESMAN BY ID
 export async function getSalesmanById(id: string, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requireMinimumRole(session, "KASIR");
     const salesman = await prisma.salesman.findUnique({
@@ -175,7 +175,7 @@ export async function getSalesmanById(id: string, externalSession?: AuthSession 
 //   CREATE SALESMAN
 export async function createSalesman(data: SalesmanInput, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -212,7 +212,7 @@ export async function createSalesman(data: SalesmanInput, externalSession?: Auth
 //   UPDATE SALESMAN
 export async function updateSalesman(id: string, data: SalesmanInput, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -255,7 +255,7 @@ export async function updateSalesman(id: string, data: SalesmanInput, externalSe
 //   DELETE SALESMAN
 export async function deleteSalesman(id: string, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -298,7 +298,7 @@ export async function deleteSalesman(id: string, externalSession?: AuthSession |
 //   TOGGLE ACTIVE STATUS
 export async function toggleSalesmanStatus(id: string, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -355,7 +355,7 @@ export type SalesmanFeeSetting = {
 
 //   GET PENGATURAN FEE GLOBAL (baca: KASIR+)
 export async function getSalesmanFeeSetting(externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requireMinimumRole(session, "KASIR");
     const setting = await prisma.storeSetting.findFirst({
@@ -390,7 +390,7 @@ export async function updateSalesmanFeeSetting(
   externalSession?: AuthSession | null
 ) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -463,7 +463,7 @@ export type SalesmanDetail = {
 // Total (totalSales, totalFee) dihitung di SERVER dari baris yang sama
 // dengan yang dikirim ke halaman — angka yang tampil = angka server.
 export async function getSalesmanDetail(id: string, externalSession?: AuthSession | null) {
-  const session = externalSession || (await auth());
+  const session = await resolveActionSession(externalSession);
   try {
     requireMinimumRole(session, "KASIR");
 
@@ -576,7 +576,7 @@ export async function updateSaleFeeOverride(
   externalSession?: AuthSession | null
 ) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }

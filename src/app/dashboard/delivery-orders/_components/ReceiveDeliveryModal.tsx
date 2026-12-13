@@ -15,6 +15,12 @@ interface ReceiveDeliveryModalProps {
   onClose: () => void;
   onSuccess: () => void;
   deliveryOrder: DeliveryOrderData | null;
+  // UI jujur (12 Des 2026): opsi DELIVERED = CONFIRM_DELIVERY_ORDER
+  // dan CANCELLED = CANCEL_DELIVERY_ORDER (keduanya ADMIN+);
+  // IN_TRANSIT tetap untuk KASIR. DO yang sudah DELIVERED tetap
+  // menampilkan opsi Terkirim untuk refresh foto seperti sebelumnya.
+  canConfirmDeliveryOrder: boolean;
+  canCancelDeliveryOrder: boolean;
   // FIX WS-H (item 118/120): sama seperti modal Edit — useToast() lokal
   // tidak dirender, jadi parent mengoper showToast-nya lewat prop ini.
   notify?: (message: string, type: "success" | "error" | "info") => void;
@@ -36,6 +42,8 @@ export function ReceiveDeliveryModal({
   onClose,
   onSuccess,
   deliveryOrder,
+  canConfirmDeliveryOrder,
+  canCancelDeliveryOrder,
   notify: notifyProp,
 }: ReceiveDeliveryModalProps) {
   const modalRef = useModalChrome(onClose, isOpen);
@@ -253,8 +261,12 @@ export function ReceiveDeliveryModal({
               ) : (
                 <>
                   <option value="IN_TRANSIT">Dalam Pengiriman</option>
-                  <option value="DELIVERED">Terkirim</option>
-                  <option value="CANCELLED">Dibatalkan</option>
+                  {canConfirmDeliveryOrder && (
+                    <option value="DELIVERED">Terkirim</option>
+                  )}
+                  {canCancelDeliveryOrder && (
+                    <option value="CANCELLED">Dibatalkan</option>
+                  )}
                 </>
               )}
             </select>

@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveActionSession } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { SaleStatus, DebtStatus, PurchaseStatus } from "@prisma/client";
@@ -134,7 +135,7 @@ export type ReportFilters = DateRangeFilter & {
 
 export async function getSalesReport(filters: ReportFilters, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -229,7 +230,7 @@ export async function getSalesReport(filters: ReportFilters, externalSession?: A
 
 export async function getInventoryReport(filters: ReportFilters, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -327,7 +328,7 @@ export async function getInventoryReport(filters: ReportFilters, externalSession
 
 export async function getFinancialReport(filters: DateRangeFilter, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -468,7 +469,7 @@ export async function getFinancialReport(filters: DateRangeFilter, externalSessi
 
 export async function getDebtsReport(filters: ReportFilters, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -577,7 +578,7 @@ export async function getDebtsReport(filters: ReportFilters, externalSession?: A
 
 export async function getPurchasesReport(filters: ReportFilters, externalSession?: AuthSession | null) {
   try {
-    const session = externalSession || (await auth());
+    const session = await resolveActionSession(externalSession);
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
