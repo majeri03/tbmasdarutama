@@ -1,5 +1,10 @@
 import { auth } from "@/lib/auth";
-import { NextRequest, NextResponse } from "next/server";
+import { clearAuthSessionCookies } from "@/lib/auth-cookies";
+import {
+  NextRequest,
+  NextResponse,
+  type NextFetchEvent,
+} from "next/server";
 import type { Session } from "next-auth";
 
 const getAllowedOrigins = () => {
@@ -68,13 +73,6 @@ const isOwnAppUrl = (value: string | undefined): value is string => {
 
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-// Nama cookie sesi Auth.js v5 — di https namanya
-// "__Secure-authjs.session-token", di http "authjs.session-token".
-const SESSION_COOKIE_NAMES = [
-  "__Secure-authjs.session-token",
-  "authjs.session-token",
-] as const;
-
 // FIX (25 Nov 2026, WS-A, batch 1a): hapus cookie sesi yang masih
 // dikirim browser padahal sesi sudah TIDAK valid menurut middleware
 // (req.auth null) — mis. token kedaluwarsa, tidak bisa didekripsi, atau
@@ -86,17 +84,19 @@ const SESSION_COOKIE_NAMES = [
 // terlihat valid akan mengeluarkan user yang sebenarnya masih login.
 // Sesi basi yang lolos edge (tv dicabut) dibersihkan di halaman /login
 // lewat GET /api/auth/logout (lihat src/app/login/page.tsx).
+//
+// FIX (19 Des 2026): penghapusan memakai helper bersama supaya cookie
+// __Secure- benar-benar dihapus dengan atribut Secure dan pecahan
+// token (.0/.1) ikut dibersihkan. Cara lama cookies.delete(name) dapat
+// ditolak browser untuk nama __Secure-, meninggalkan cookie basi yang
+// membuat /login blank/berputar sampai cookie dibersihkan manual.
 const clearStaleSessionCookies = (
   req: NextRequest,
   response: NextResponse
 ): void => {
-  const hasStaleCookie = SESSION_COOKIE_NAMES.some((name) =>
-    req.cookies.has(name)
-  );
-  if (!hasStaleCookie) return;
-  for (const name of SESSION_COOKIE_NAMES) {
-    response.cookies.delete(name);
-  }
+  clearAuthSessionCookies(response, req.cookies.getAll(), {
+    secureContext: req.nextUrl.protocol === "https:",
+  });
 };
 
 // Pentest fix (Nov 2026, CSRF): mutasi /api dari origin browser yang tidak
@@ -120,7 +120,14 @@ const isCrossSiteMutation = (req: NextRequest): boolean => {
   return false;
 };
 
-export default auth((req: NextRequest & { auth: Session | null }) => {
+const authMiddleware = auth((
+  req: NextRequest & { auth: Session | null },
+  _event: NextFetchEvent
+) => {
+  // Parameter event hanya menegaskan overload middleware Auth.js;
+  // logika di bawah tidak memakainya.
+  void _event;
+
   // 1. CORS Configuration for API Routes (Mobile / Cross-Origin compatibility)
   if (req.nextUrl.pathname.startsWith("/api")) {
     const origin = req.headers.get("origin") || "";
@@ -182,27 +189,10 @@ export default auth((req: NextRequest & { auth: Session | null }) => {
   const isLoggedIn = !!req.auth;
   const path = req.nextUrl.pathname;
 
-  // FIX (25 Nov 2026, WS-A, batch 1a): /login TIDAK LAGI memantul ke
-  // /dashboard dari middleware. Middleware jalan di Edge Runtime dan
-  // TIDAK BISA menjalankan cek tokenVersion di DB (Prisma melempar di
-  // edge; callback jwt di src/lib/auth.ts sengaja fail-open di sana),
-  // jadi sesi basi / sudah dicabut tetap terlihat "login" di sini.
-  // Dulu: /login dengan cookie basi memantul ke /dashboard, lalu
-  // auth() di Server Component (Node, cek DB penuh) menolak dan
-  // redirect balik ke /login → loop. Keputusan "sudah login" sekarang
-  // hanya diambil halaman /login sendiri (src/app/login/page.tsx,
-  // runtime Node, auth() penuh). Middleware di sini hanya
-  // membersihkan cookie sesi yang SUDAH TERBUKTI tidak valid di edge
-  // (req.auth null) supaya browser berhenti mengirimnya.
-  if (path === "/login") {
-    if (!isLoggedIn) {
-      const response = NextResponse.next();
-      clearStaleSessionCookies(req, response);
-      return response;
-    }
-    return NextResponse.next();
-  }
-
+  // /login sengaja tidak masuk authMiddleware sama sekali (lihat
+  // export default di bawah): keputusan sesi diambil halaman login
+  // runtime Node dengan batas waktu, form tampil lebih dulu.
+  //
   // Redirect ke login jika belum login dan akses protected route.
   // URL dibangun dari req.url (host request) — JANGAN hardcode domain
   // di sini. Redirect /dashboard tanpa login yang dulu mendarat di
@@ -220,6 +210,27 @@ export default auth((req: NextRequest & { auth: Session | null }) => {
 
   return NextResponse.next();
 });
+
+export default function middleware(
+  req: NextRequest,
+  event: NextFetchEvent
+) {
+  // FIX (19 Des 2026): jangan jalankan Auth.js di middleware untuk
+  // /login. Middleware Edge tidak bisa membedakan sesi valid dari
+  // sesi yang tokenVersion-nya dicabut, dan cookie basi tidak boleh
+  // menahan form login tampil. Halaman /login merender form segera,
+  // lalu memeriksa sesi di runtime Node dengan batas waktu:
+  // sesi valid -> /dashboard; cookie basi/error/timeout ->
+  // /api/auth/logout untuk menghapus cookie otomatis.
+  if (req.nextUrl.pathname === "/login") {
+    return NextResponse.next();
+  }
+
+  return authMiddleware(
+    req as NextRequest & { auth: Session | null },
+    event
+  );
+}
 
 export const config = {
   matcher: ["/dashboard/:path*", "/login", "/api/:path*"],

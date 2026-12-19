@@ -1,28 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clearAuthCookies } from "@/lib/auth-cookies";
 import prisma from "@/lib/prisma";
 import {
   getAuthenticatedUser,
   successResponse,
 } from "@/lib/utils/api";
 
-// Nama cookie yang dihapus saat logout. Auth.js v5 memakai
-// "__Secure-authjs.session-token" di https dan "authjs.session-token"
-// di http; cookie csrf + callback-url ikut dibersihkan supaya tidak
-// ada sisa sesi basi yang tertinggal di browser (sinkron dengan
-// src/middleware.ts dan src/app/login/page.tsx).
-const COOKIES_TO_CLEAR = [
-  "__Secure-authjs.session-token",
-  "authjs.session-token",
-  "__Host-authjs.csrf-token",
-  "authjs.csrf-token",
-  "__Secure-authjs.callback-url",
-  "authjs.callback-url",
-] as const;
-
-const clearSessionCookies = (response: NextResponse): void => {
-  for (const name of COOKIES_TO_CLEAR) {
-    response.cookies.delete(name);
-  }
+// FIX (19 Des 2026): penghapusan cookie memakai helper bersama.
+// Cookie __Secure- / __Host- wajib dihapus dengan atribut Secure;
+// cookies.delete(name) tanpa atribut itu dapat ditolak browser dan
+// meninggalkan sesi basi. Helper juga membaca cookie request supaya
+// pecahan token Auth.js (.0/.1) ikut terhapus, bukan hanya nama dasar.
+const clearSessionCookies = (
+  request: NextRequest,
+  response: NextResponse
+): void => {
+  clearAuthCookies(response, request.cookies.getAll(), {
+    secureContext: request.nextUrl.protocol === "https:",
+  });
 };
 
 // Tujuan redirect GET harus path relatif di aplikasi sendiri — nilai
@@ -56,7 +51,7 @@ const safeNextPath = (value: string | null): string => {
  * valid), cookie SELALU dihapus, dan respons selalu sukses. Logout itu
  * idempotent: "sudah logout" tetap berarti logout, bukan error.
  */
-export async function POST(_request: NextRequest) {
+export async function POST(request: NextRequest) {
   try {
     const session = await getAuthenticatedUser();
     if (session?.user?.id) {
@@ -72,7 +67,7 @@ export async function POST(_request: NextRequest) {
   }
 
   const response = successResponse(null, "Logout berhasil. Semua sesi akun ini telah dicabut.");
-  clearSessionCookies(response);
+  clearSessionCookies(request, response);
   return response;
 }
 
@@ -98,6 +93,6 @@ export async function POST(_request: NextRequest) {
 export async function GET(request: NextRequest) {
   const next = safeNextPath(request.nextUrl.searchParams.get("next"));
   const response = NextResponse.redirect(new URL(next, request.url));
-  clearSessionCookies(response);
+  clearSessionCookies(request, response);
   return response;
 }
