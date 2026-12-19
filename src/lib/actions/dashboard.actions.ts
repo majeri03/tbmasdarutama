@@ -95,7 +95,7 @@ export async function getDashboardStats() {
         _sum: { remainingDebt: true },
       }),
 
-      // ✅ FIX: Chart data (7 hari terakhir) - Gunakan nama tabel yang benar: "sales"
+      // FIX: Chart data (7 hari terakhir) - Gunakan nama tabel yang benar: "sales"
       prisma.$queryRaw<Array<{ date: Date; total: number }>>`
         SELECT 
           DATE("saleDate") as date,
@@ -107,7 +107,7 @@ export async function getDashboardStats() {
         ORDER BY date ASC
       `,
 
-      // ✅ FIX: Low stock products - Gunakan nama tabel yang benar: "products"
+      // FIX: Low stock products - Gunakan nama tabel yang benar: "products"
       prisma.$queryRaw<
         Array<{
           id: string;

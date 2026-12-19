@@ -10,11 +10,11 @@ export async function sendEmail({ to, subject, html }: SendEmailOptions) {
   try {
     const port = Number(process.env.EMAIL_PORT) || 587;
     
-    // ✅ CONDITIONAL: secure = true hanya untuk port 465
+    // CONDITIONAL: secure = true hanya untuk port 465
     const transporter = nodemailer.createTransport({
       host: process.env.EMAIL_HOST || "smtp.gmail.com",
       port: port,
-      secure: port === 465, // ✅ true untuk 465, false untuk 587
+      secure: port === 465, // true untuk 465, false untuk 587
       auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASSWORD,
@@ -168,7 +168,7 @@ export function generatePasswordResetEmail(name: string, resetUrl: string) {
   `;
 }
 
-// PKG-I (23 Nov 2026, OTP verifikasi email akun baru): email berisi kode
+// email berisi kode
 // 6 digit (BUKAN link). Kode berlaku 15 menit, maks 5 kali salah.
 // Yang memasukkan kode adalah pemilik akun baru sendiri di halaman
 // /verify-email — SUPER_ADMIN tidak boleh tahu kodenya.
@@ -287,7 +287,7 @@ export function generateOtpEmail(name: string, otpCode: string) {
   `;
 }
 
-// PKG-H (23 Nov 2026, email pengingat utang): satu email ringkasan per
+// satu email ringkasan per
 // hari — piutang pelanggan + utang supplier yang sudah jatuh tempo dan
 // yang akan jatuh tempo. Link tombol mengarah ke halaman utang di web
 // (dibangun dari NEXT_PUBLIC_APP_URL oleh pemanggil, bukan hardcode).

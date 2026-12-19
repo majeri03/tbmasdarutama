@@ -16,8 +16,8 @@ interface PaymentModalProps {
     discount: number;
     onSuccess: (invoiceNumber: string, saleId: string) => void;
     showToast: (message: string, type?: "success" | "error" | "info") => void;
-    // PKG-A (23 Nov 2026, perbaikan 7 item #5): salesperson yang menangani
-    // penjualan ini — dioper dari halaman POS (PKG-C). Opsional; diteruskan
+    // salesperson yang menangani
+    // penjualan ini — dioper dari halaman POS. Opsional; diteruskan
     // ke createPosTransaction/createSale. Dicatat internal saja — TIDAK
     // PERNAH dicetak di invoice/struk/surat jalan.
     salesmanId?: string | null;
@@ -111,7 +111,7 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
         setIsLoading(true);
 
         try {
-            console.log("🔄 Processing payment..."); // ✅ Add log
+            console.log("🔄 Processing payment..."); // Add log
             console.log("Items:", items);
             const result = await await createPosTransaction({
                 customerId: customer.id,
@@ -132,8 +132,8 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
                 changeAmount: paymentMethod === "CREDIT" ? 0 : changeAmount,
                 // Tag bukti dipakai APK + laporan keuangan untuk menemukan foto.
                 notes: proofUrl ? `[BUKTI_TF]: ${proofUrl}` : null,
-                // PKG-A (23 Nov 2026, perbaikan 7 item #5): salesman dari
-                // halaman POS (PKG-C). createSaleSchema sudah menerima
+                // salesman dari
+                // halaman POS. createSaleSchema sudah menerima
                 // salesmanId; createSale memvalidasi (harus ada + aktif)
                 // dan menyimpannya di Sale.salesmanId.
                 salesmanId: salesmanId || null,

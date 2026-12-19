@@ -29,7 +29,7 @@ export function SaleInvoicePDF({ isOpen, onClose, saleId }: SaleInvoicePDFProps)
   
   // Ref untuk iframe
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  // Ref + ukuran area preview — dipakai untuk fit-to-width (PKG-E,
+  // Ref + ukuran area preview — dipakai untuk fit-to-width (,
   // perbaikan 7 item #4; pola yang sama dengan InvoicePreview di POS):
   // iframe dirender selebar desktop (850px untuk A4 / 320px untuk struk)
   // lalu diperkecil dengan transform scale supaya muat di layar HP tanpa
@@ -110,7 +110,7 @@ export function SaleInvoicePDF({ isOpen, onClose, saleId }: SaleInvoicePDFProps)
     }
   };
 
-  // Fungsi Direct Download PDF — A4 multi-halaman (PKG-E, perbaikan 7 item
+  // Fungsi Direct Download PDF — A4 multi-halaman (, perbaikan 7 item
   // #4; pola yang sama dengan InvoicePreview di POS). Invoice panjang TIDAK
   // LAGI terpotong jadi satu gambar — tiap halaman A4 penuh lanjut ke
   // halaman berikutnya. Struk thermal tetap satu halaman memanjang.

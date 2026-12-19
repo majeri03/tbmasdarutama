@@ -178,7 +178,7 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
       return { success: false, error: "Customer tidak ditemukan" };
     }
 
-    // PKG-A (23 Nov 2026, perbaikan 7 item #5): salesman wajib ada +
+    // salesman wajib ada +
     // aktif kalau diisi. Dicatat internal saja — TIDAK PERNAH dicetak di
     // invoice/struk/surat jalan.
     if (validated.salesmanId) {
@@ -194,7 +194,7 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
       }
     }
 
-    // PKG-A (23 Nov 2026, perbaikan 7 item #7): pastikan SATU customer
+    // pastikan SATU customer
     // Umum selalu ada supaya POS bisa auto-select untuk penjualan cepat.
     // Best-effort — kalau gagal, penjualan tetap jalan (POS akan
     // menanganinya saat getPOSCustomers dipanggil).
@@ -263,7 +263,7 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
       return prisma.$transaction(async (tx) => {
         // A0. Poin loyalitas (Round 2 P5b): hitung DI SINI supaya bisa
         // disimpan di Sale.pointsEarned (sumber kebenaran pembatalan/
-        // edit). Syarat & rumus sama seperti dulu (PKG-A #6): HANYA
+        // edit). Syarat & rumus sama seperti dulu : HANYA
         // kalau poin aktif, pembayaran BUKAN CREDIT (lunas), customer
         // BUKAN UMUM, dan grandTotal > 0; poin = floor(grandTotal /
         // pointsRupiahPerPoint). Dihitung sekali, dipakai ulang di C2.
@@ -304,7 +304,7 @@ export async function createSale(data: CreateSaleInput, externalSession?: AuthSe
                   : SaleStatus.PENDING
                 : SaleStatus.COMPLETED,
             notes: validated.notes || null,
-            // PKG-A (23 Nov 2026, perbaikan 7 item #5): salesman tercatat
+            // salesman tercatat
             // internal saja — TIDAK PERNAH dicetak di invoice/struk/DO.
             salesmanId: validated.salesmanId || null,
             // OPTIMASI: Simpan item langsung di sini (Nested Create)
@@ -903,7 +903,7 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
             },
           },
           saleItems: {
-            // ✅ FIXED: saleItems instead of items
+            // FIXED: saleItems instead of items
             include: {
               product: {
                 select: {
@@ -911,11 +911,11 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
                   name: true,
                 },
               },
-              unit: true, // ✅ FIXED: unit instead of productUnit
+              unit: true, // FIXED: unit instead of productUnit
             },
           },
           customerDebts: {
-            // ✅ FIX: plural customerDebts
+            // FIX: plural customerDebts
             select: {
               id: true,
               totalDebt: true,
@@ -931,7 +931,7 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
               status: true,
             },
           },
-          // PKG-K (23 Nov 2026): salesman yang dipilih di POS sudah
+          // salesman yang dipilih di POS sudah
           // tersimpan di Sale.salesmanId, tapi tidak pernah dibaca kembali
           // — kolom SALES di daftar selalu "-". Include ini yang hilang.
           salesman: {
@@ -949,7 +949,7 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
     return {
       success: true,
       data: sales.map((sale) => {
-        // ✅ Manual construct untuk menghindari spread operator
+        // Manual construct untuk menghindari spread operator
         const serializedSale = {
           id: sale.id,
           invoiceNumber: sale.invoiceNumber,
@@ -968,7 +968,7 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
           createdAt: sale.createdAt,
           updatedAt: sale.updatedAt,
 
-          // ✅ Customer (manual)
+          // Customer (manual)
           customer: sale.customer
             ? {
                 code: sale.customer.code,
@@ -977,13 +977,13 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
               }
             : null,
 
-          // ✅ Cashier (manual)
+          // Cashier (manual)
           cashier: {
             name: sale.cashier.name,
             email: sale.cashier.email,
           },
 
-          // ✅ Sale Items (manual map)
+          // Sale Items (manual map)
           saleItems: sale.saleItems.map((item) => ({
             id: item.id,
             saleId: item.saleId,
@@ -1001,7 +1001,7 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
             unit: item.unit,
           })),
 
-          // ✅ Customer Debt (manual construct - INI KUNCINYA!)
+          // Customer Debt (manual construct - INI KUNCINYA!)
           customerDebt:
             sale.customerDebts && sale.customerDebts.length > 0
               ? {
@@ -1013,7 +1013,7 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
                 }
               : null,
 
-          // ✅ Delivery Order relation
+          // Delivery Order relation
           deliveryOrder: sale.deliveryOrder
             ? {
                 id: sale.deliveryOrder.id,
@@ -1022,7 +1022,7 @@ export async function getSales(params?: SaleFilterInput, externalSession?: AuthS
               }
             : null,
 
-          // ✅ Salesman (manual) — PKG-K: tanpa ini, kolom SALES selalu "-".
+          // Salesman (manual) — tanpa ini, kolom SALES selalu "-".
           salesman: sale.salesman
             ? {
                 id: sale.salesman.id,
@@ -1082,7 +1082,7 @@ export async function cancelSale(id: string, reason: string, externalSession?: A
     const sale = await prisma.sale.findUnique({
       where: { id },
       include: {
-        saleItems: true, // ✅ FIXED: saleItems
+        saleItems: true, // FIXED: saleItems
         deliveryOrder: true,
         customerDebts: true,
       },
@@ -1224,7 +1224,7 @@ export async function cancelSale(id: string, reason: string, externalSession?: A
         pointsEarned: sale.pointsEarned,
       });
 
-      // ✅ Update Delivery Order status to CANCELLED if exists
+      // Update Delivery Order status to CANCELLED if exists
       if (sale.deliveryOrder) {
         await tx.deliveryOrder.update({
           where: { id: sale.deliveryOrder.id },
@@ -1345,7 +1345,7 @@ export async function getSaleById(saleId: string, externalSession?: AuthSession 
               },
             },
             unit: {
-              // ✅ FIXED: unit instead of productUnit
+              // FIXED: unit instead of productUnit
               select: {
                 name: true,
                 symbol: true,
@@ -1354,7 +1354,7 @@ export async function getSaleById(saleId: string, externalSession?: AuthSession 
           },
         },
         customerDebts: {
-          // ✅ TAMBAH INI
+          // TAMBAH INI
           select: {
             id: true,
             totalDebt: true,
@@ -1363,7 +1363,7 @@ export async function getSaleById(saleId: string, externalSession?: AuthSession 
             status: true,
           },
         },
-        // PKG-K (23 Nov 2026): salesman tidak pernah dibaca kembali di
+        // salesman tidak pernah dibaca kembali di
         // detail penjualan — include ini yang hilang.
         salesman: {
           select: {
@@ -1381,9 +1381,9 @@ export async function getSaleById(saleId: string, externalSession?: AuthSession 
       };
     }
 
-    // ✅ Serialize all Decimal fields
+    // Serialize all Decimal fields
     const serializedSale = {
-      // ✅ Manual construct - TIDAK pakai spread operator
+      // Manual construct - TIDAK pakai spread operator
       id: sale.id,
       invoiceNumber: sale.invoiceNumber,
       customerId: sale.customerId,
@@ -1395,7 +1395,7 @@ export async function getSaleById(saleId: string, externalSession?: AuthSession 
       createdAt: sale.createdAt,
       updatedAt: sale.updatedAt,
 
-      // ✅ Convert Decimal fields
+      // Convert Decimal fields
       totalAmount: parseFloat(sale.totalAmount.toString()),
       discount: parseFloat(sale.discount.toString()),
       tax: parseFloat(sale.tax.toString()),
@@ -1403,13 +1403,13 @@ export async function getSaleById(saleId: string, externalSession?: AuthSession 
       paidAmount: parseFloat(sale.paidAmount.toString()),
       changeAmount: parseFloat(sale.changeAmount.toString()),
 
-      // ✅ Customer
+      // Customer
       customer: sale.customer,
 
-      // ✅ Cashier
+      // Cashier
       cashier: sale.cashier,
 
-      // ✅ Sale Items
+      // Sale Items
       saleItems: sale.saleItems.map((item) => ({
         id: item.id,
         saleId: item.saleId,
@@ -1424,7 +1424,7 @@ export async function getSaleById(saleId: string, externalSession?: AuthSession 
         unit: item.unit,
       })),
 
-      // ✅ Customer Debt (manual construct)
+      // Customer Debt (manual construct)
       customerDebt: sale.customerDebts?.[0]
         ? {
             id: sale.customerDebts[0].id,
@@ -1437,7 +1437,7 @@ export async function getSaleById(saleId: string, externalSession?: AuthSession 
           }
         : null,
 
-      // ✅ Salesman (manual) — PKG-K: tanpa ini, detail tidak membawa sales.
+      // Salesman (manual) — tanpa ini, detail tidak membawa sales.
       salesman: sale.salesman
         ? {
             id: sale.salesman.id,

@@ -247,7 +247,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
 /**
  * PUT /api/bot/delivery-orders/[id] — Level 1 SAJA.
- * Ubah surat jalan. Bot menggabungkan dua fungsi web (lihat NOTES.md):
+ * Ubah surat jalan. Bot menggabungkan dua fungsi web:
  * - Edit metadata (updateDeliveryOrder): deliveryDate / driver / vehicle /
  *   notes. Status & tanda terima TIDAK bisa diubah lewat jalur ini saja.
  * - Ubah status (updateDeliveryStatus): state machine PENDING ->

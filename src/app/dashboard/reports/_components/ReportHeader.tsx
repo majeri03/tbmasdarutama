@@ -23,7 +23,7 @@ interface ReportHeaderProps {
  * BUKAN dari konstanta hardcode (dulu: COMPANY_INFO di
  * src/lib/constants/company.ts). Kalau DB belum punya data toko, tampil
  * "Data toko belum diisi" dan baris alamat/telepon disembunyikan — tidak
- * ada lagi data toko rekaan di laporan (PKG-E, perbaikan 7 item #1).
+ * ada lagi data toko rekaan di laporan (, perbaikan 7 item #1).
  *
  * Kenapa data toko kini dikirim server-side (item 6):
  * Dulu header fetch client-side di useEffect; sebelum fetch selesai, kop

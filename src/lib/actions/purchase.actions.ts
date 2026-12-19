@@ -449,7 +449,7 @@ export async function getAllPurchases(
       prisma.purchase.count({ where }),
     ]);
 
-    // ✅ Convert Decimal to number for client components
+    // Convert Decimal to number for client components
     const serializedPurchases = purchases.map((purchase) => ({
       ...purchase,
       totalAmount: Number(purchase.totalAmount),
@@ -1018,7 +1018,7 @@ export async function getPurchaseStatistics() {
         totalPurchases,
         pendingCount,
         totalThisMonth,
-        totalValue: Number(totalValue._sum.grandTotal || 0), // ✅ ADD Number()
+        totalValue: Number(totalValue._sum.grandTotal || 0), // ADD Number()
       },
     };
   } catch (error) {

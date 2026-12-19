@@ -52,7 +52,7 @@ interface SaleDetail {
     cashier: {
         name: string;
     };
-    // PKG-K (23 Nov 2026): salesman yang menangani penjualan ini.
+    // salesman yang menangani penjualan ini.
     salesman?: {
         id: string;
         name: string;
@@ -193,7 +193,7 @@ export function SaleViewModal({ saleId }: SaleViewModalProps) {
                                                     <p className="font-semibold text-stone-200">{sale.cashier.name}</p>
                                                 </div>
                                             </div>
-                                            {/* PKG-K (23 Nov 2026): sales yang menangani penjualan. */}
+                                            {/* sales yang menangani penjualan. */}
                                             <div className="flex items-start gap-2">
                                                 <User className="w-4 h-4 text-stone-500 mt-1" />
                                                 <div>

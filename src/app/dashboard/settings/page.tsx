@@ -36,7 +36,7 @@ export default function SettingsPage() {
     { id: "invoice" as TabType, label: "Pengaturan Invoice", icon: Store },
     { id: "landing" as TabType, label: "Landing Page", icon: Globe },
     { id: "data" as TabType, label: "Manajemen Data", icon: ShieldAlert },
-    // PKG-H (23 Nov 2026, email pengingat utang): daftar email penerima +
+    // daftar email penerima +
     // jadwal pengingat. Isi tabnya SUPER_ADMIN-only (DebtNotificationTab
     // + server actions).
     { id: "debt" as TabType, label: "Notifikasi Utang", icon: Bell },

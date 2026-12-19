@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import { createHash } from "node:crypto";
 import { generateOtpEmail, sendEmail } from "../utils/email";
 
-// PKG-I (23 Nov 2026, OTP verifikasi email akun baru).
+// (23 Nov 2026, OTP verifikasi email akun baru).
 // Modul layanan biasa (BUKAN server action) — helper kirim OTP dipakai
 // createUser (user.actions.ts) dan aksi kirim ulang
 // (email-verification.actions.ts). Kalau helper ini diekspor dari file

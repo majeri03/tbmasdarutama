@@ -8,7 +8,7 @@ import prisma from "@/lib/prisma";
 import { requireMinimumRole, type AuthSession } from "../utils/role";
 import { calcSalesmanFee } from "../utils/salesman-fee";
 
-// PKG-A (23 Nov 2026, perbaikan 7 item #5): CRUD penuh salesperson ("sales").
+// CRUD penuh salesperson ("sales").
 // Salesman dipilih per transaksi di POS (lihat listActiveSalesmen + API
 // /api/salesmen?activeOnly=true), tercatat internal di Sale.salesmanId, dan
 // TIDAK PERNAH dicetak di invoice/struk/surat jalan.

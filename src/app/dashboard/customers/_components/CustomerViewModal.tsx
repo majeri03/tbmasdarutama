@@ -6,9 +6,6 @@ import { X, User, Phone, Mail, MapPin, Building2, Tag, Calendar, CheckCircle, XC
 import { CustomerType } from "@prisma/client";
 import { getSales } from "@/lib/actions/sale.actions";
 import { getAllCustomerDebts } from "@/lib/actions/customer-debt.actions";
-// DEPENDENSI PKG-A (lihat pkg-c-NOTES.md): adjustCustomerPoints belum ada
-// di HEAD ini — disediakan paket PKG-A di src/lib/actions/customer.actions.ts
-// dengan kontrak adjustCustomerPoints(customerId: string, delta: number).
 import { adjustCustomerPoints } from "@/lib/actions/customer.actions";
 import { useModalChrome } from "@/components/ui/useModalChrome";
 
@@ -23,8 +20,7 @@ interface Customer {
   province: string | null;
   type: CustomerType;
   isActive: boolean;
-  // Poin ditambahkan PKG-A (Customer.points). Opsional supaya modal tetap
-  // jalan sebelum PKG-A: tanpa poin, saldo tampil 0.
+  // Opsional: customer lama mungkin belum punya saldo poin.
   points?: number;
   createdAt: Date;
   updatedAt: Date;
@@ -154,8 +150,8 @@ export function CustomerViewModal({
       const prevPoints = points;
       const result = await adjustCustomerPoints(customerId, delta);
       if (result.success) {
-        // Kontrak PKG-A: data berisi customer ter-update (termasuk points).
-        // Kalau bentuknya berbeda, pakai hitungan optimistis sebagai fallback.
+        // data berisi customer ter-update (termasuk points). Kalau
+        // bentuknya berbeda, pakai hitungan optimistis sebagai fallback.
         const data = result.data as unknown as { points?: number } | null;
         const nextPoints =
           typeof data?.points === "number"

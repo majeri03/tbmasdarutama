@@ -14,7 +14,7 @@ import {
 } from "@/lib/actions/salesman.actions";
 import { hasMinimumRole } from "@/lib/utils/role";
 
-// PKG-A (23 Nov 2026, perbaikan 7 item #5): API salesman per id.
+// API salesman per id.
 // GET: KASIR+. PUT / DELETE: SUPER_ADMIN saja.
 
 /**

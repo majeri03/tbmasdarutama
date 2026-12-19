@@ -682,7 +682,7 @@ export async function POST(request: NextRequest) {
 
             // Poin loyalitas (Round 2 P5b): hitung DI SINI supaya bisa
             // disimpan di Sale.pointsEarned. Syarat & rumus sama seperti
-            // createSale (PKG-A #6).
+            // createSale.
             const pointsSetting = await tx.storeSetting.findFirst({
               select: { pointsEnabled: true, pointsRupiahPerPoint: true },
             });

@@ -69,7 +69,7 @@ export function CustomerTable({
     const [typeFilter, setTypeFilter] = useState<CustomerType | "">("");
     const [statusFilter, setStatusFilter] = useState<string>("");
     const [isClient, setIsClient] = useState(false);
-    // ✅ Debounce timer
+    // Debounce timer
     const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
 
     useEffect(() => {
@@ -82,7 +82,7 @@ export function CustomerTable({
             const urlType = (urlParams.get("type") as CustomerType | "") || "";
             const urlStatus = urlParams.get("status") || "";
 
-            // ✅ Use setTimeout to avoid cascading renders
+            // Use setTimeout to avoid cascading renders
             setTimeout(() => {
                 setSearch(urlSearch);
                 setTypeFilter(urlType);
@@ -91,7 +91,7 @@ export function CustomerTable({
         }
     }, []);  
 
-    // ✅ Cleanup timer on unmount
+    // Cleanup timer on unmount
     useEffect(() => {
         return () => {
             if (searchTimerRef.current) {
@@ -101,7 +101,7 @@ export function CustomerTable({
     }, []);
 
 
-    // ✅ Handle search with debounce (800ms delay)
+    // Handle search with debounce (800ms delay)
     const handleSearch = (value: string) => {
         setSearch(value);
 
@@ -128,7 +128,7 @@ export function CustomerTable({
         }, 800); // Wait 800ms after user stops typing
     };
 
-    // ✅ Handle type filter (instant)
+    // Handle type filter (instant)
     const handleTypeFilter = (value: string) => {
         const newType = value as CustomerType | "";
         setTypeFilter(newType);
@@ -147,7 +147,7 @@ export function CustomerTable({
         });
     };
 
-    // ✅ Handle status filter (instant)
+    // Handle status filter (instant)
     const handleStatusFilter = (value: string) => {
         setStatusFilter(value);
         onRefresh({
@@ -159,7 +159,7 @@ export function CustomerTable({
         });
     };
 
-    // ✅ Handle reset filters
+    // Handle reset filters
     const handleResetFilters = () => {
         // Clear state first
         setSearch("");
@@ -170,7 +170,7 @@ export function CustomerTable({
         router.replace("/dashboard/customers", { scroll: false });
     };
 
-    // ✅ Check if any filter is active
+    // Check if any filter is active
     const hasActiveFilters = search !== "" || typeFilter !== "" || statusFilter !== "";
 
     const getCustomerTypeBadge = (type: CustomerType) => {
@@ -421,7 +421,7 @@ export function CustomerTable({
                                             </button>
                                         </td>
 
-                                        {/* ✅ Actions - Direct Icon Buttons */}
+                                        {/* Actions - Direct Icon Buttons */}
                                         <td className="px-6 py-4 whitespace-nowrap">
                                             <div className="flex items-center justify-center gap-2">
                                                 {/* View Button */}

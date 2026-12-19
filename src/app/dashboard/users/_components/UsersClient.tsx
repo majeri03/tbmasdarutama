@@ -15,7 +15,7 @@ interface UserData {
   address: string | null;
   isActive: boolean;
   emailVerifiedAt: Date | null;
-  // PKG-I: true kalau akun nonaktif DAN ada token OTP yang masih berlaku.
+  // true kalau akun nonaktif DAN ada token OTP yang masih berlaku.
   hasPendingVerification: boolean;
   createdAt: Date;
 }

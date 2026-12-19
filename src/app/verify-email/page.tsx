@@ -8,7 +8,7 @@ import { useToast, Toast } from "@/components/ui/toast";
 import Link from "next/link";
 import TurnstileWidget from "@/components/TurnstileWidget";
 
-// PKG-I (23 Nov 2026, OTP verifikasi email akun baru): halaman publik
+// halaman publik
 // tempat pemilik akun baru memasukkan kode OTP 6 digit yang dikirim ke
 // emailnya. Meniru pola /reset-password (Suspense + server action).
 // Setelah berhasil, akun langsung aktif dan bisa login.

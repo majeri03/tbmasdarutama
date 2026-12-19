@@ -71,7 +71,7 @@ export default function CategoriesPage() {
   // kategori bukan milik workstream ini), jadi batasnya STATS_LIMIT baris;
   // toko ini punya puluhan kategori, jadi 1000 jauh di atas kebutuhan.
   // Kalau suatu hari kategori > 1000, statistik perlu action agregasi
-  // khusus (lihat NOTES.md).
+  // khusus.
   const STATS_LIMIT = 1000;
   const [globalStats, setGlobalStats] = useState({
     totalSubCategories: 0,
