@@ -8,7 +8,18 @@ import Link from "next/link"; // ✅ ADD THIS IMPORT
 import { useToast, Toast } from "@/components/ui/toast";
 import Image from "next/image";
 import TurnstileWidget from "@/components/TurnstileWidget";
-export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
+export default function LoginForm({
+  logoUrl,
+  logo,
+}: {
+  logoUrl?: string | null;
+  /**
+   * Logo yang dirender server di dalam Suspense terpisah. Form tetap
+   * tampil dan bisa diisi selagi logo dimuat; fallback ikon toko tampil
+   * lebih dulu dan diganti logo asli bila datanya berhasil diambil.
+   */
+  logo?: React.ReactNode;
+}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -99,18 +110,19 @@ export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
         {/* Logo & Title */}
         <div className="text-center mb-8">
           <div className="w-20 h-20 flex items-center justify-center mx-auto mb-2 rounded-2xl bg-white/[0.08]">
-             {logoUrl ? (
-            <Image
-              src={logoUrl}
-              alt="Logo"
-              width={150}
-              height={100}
-              className="object-contain rounded-xl"
-              priority
-            />
-          ) : (
-            <Store className="w-10 h-10 text-[#E5484D]" />
-          )}
+            {logo ??
+              (logoUrl ? (
+                <Image
+                  src={logoUrl}
+                  alt="Logo"
+                  width={150}
+                  height={100}
+                  className="object-contain rounded-xl"
+                  priority
+                />
+              ) : (
+                <Store className="w-10 h-10 text-[#E5484D]" />
+              ))}
           </div>
           <h1 className="text-3xl font-bold tracking-tight text-stone-100 mb-2">
             TB MASDAR UTAMA
