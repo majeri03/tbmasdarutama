@@ -19,7 +19,7 @@ interface Category {
 interface SubCategory {
   id: string;
   name: string;
-  categoryId: string; // ✅ Add missing field
+  categoryId: string; // Add missing field
 }
 
 interface Supplier {
@@ -83,7 +83,7 @@ interface ProductFormModalProps {
 
 type FormStep = "basic" | "units" | "images";
 
-// ✅ Define proper form data type
+// Define proper form data type
 type ProductFormData = {
   name?: string;
   barcode?: string | null;
@@ -132,7 +132,7 @@ export function ProductFormModal({
     trigger,
     formState: { errors },
   } = useForm({
-    resolver: zodResolver(basicInfoSchema), // ✅ Validasi step 1
+    resolver: zodResolver(basicInfoSchema), // Validasi step 1
     mode: "onChange",
     defaultValues: mode === "edit" && product ? {
       name: product.name,
@@ -154,7 +154,7 @@ export function ProductFormModal({
       isActive: true,
     },
   });
-  // ✅ Validation error state
+  // Validation error state
   const [validationError, setValidationError] = useState<string>("");
   const selectedCategoryId = watch("categoryId");
 
@@ -205,7 +205,7 @@ export function ProductFormModal({
   const onSubmit = async (data: ProductFormData) => {
     setValidationError("");
 
-    // ✅ Final validation (images)
+    // Final validation (images)
     if (formImages.length > 5) {
       setValidationError("Maksimal 5 gambar!");
       onError("Maksimal 5 gambar!");
@@ -258,8 +258,8 @@ export function ProductFormModal({
   // langkah 1 lolos tanpa validasi, lalu submit di langkah 3 gagal
   // diam-diam karena pesan error hanya dirender di langkah 1.
   const handleNext = async (e?: React.MouseEvent<HTMLButtonElement>) => {
-    e?.preventDefault(); // ✅ TAMBAHKAN ini
-    e?.stopPropagation(); // ✅ TAMBAHKAN ini
+    e?.preventDefault(); // TAMBAHKAN ini
+    e?.stopPropagation(); // TAMBAHKAN ini
 
     setValidationError(""); // Clear previous error
 
@@ -268,7 +268,7 @@ export function ProductFormModal({
       if (!valid) return;
       setCurrentStep("units");
     } else if (currentStep === "units") {
-      // ✅ Validate units manually
+      // Validate units manually
       if (formUnits.length === 0) {
         setValidationError("Minimal harus ada 1 satuan!");
         onError("Minimal harus ada 1 satuan!");
@@ -516,7 +516,7 @@ export function ProductFormModal({
             {/* Step 2: Units & Prices */}
             {currentStep === "units" && (
               <div className="animate-slide-up">
-                {validationError && ( // ✅ TAMBAHKAN INI
+                {validationError && ( // TAMBAHKAN INI
                   <div className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-sm text-red-400">
                     {validationError}
                   </div>
@@ -532,7 +532,7 @@ export function ProductFormModal({
             {/* Step 3: Images */}
             {currentStep === "images" && (
               <div className="animate-slide-up">
-                {validationError && ( // ✅ TAMBAHKAN INI
+                {validationError && ( // TAMBAHKAN INI
                   <div className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-sm text-red-400">
                     {validationError}
                   </div>
@@ -576,8 +576,8 @@ export function ProductFormModal({
                 <button
                   type="button"
                   onClick={(e) => {
-                    e.preventDefault(); // ✅ TAMBAHKAN
-                    e.stopPropagation(); // ✅ TAMBAHKAN
+                    e.preventDefault(); // TAMBAHKAN
+                    e.stopPropagation(); // TAMBAHKAN
                     handleNext();
                   }}
                   disabled={loading}

@@ -60,8 +60,8 @@ interface Product {
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
-  categoryId: string;        // ✅ TAMBAHKAN INI
-  subCategoryId: string | null;  // ✅ TAMBAHKAN INI
+  categoryId: string;        // TAMBAHKAN INI
+  subCategoryId: string | null;  // TAMBAHKAN INI
   supplierId: string | null;
   category: Category;
   subCategory: SubCategory | null;

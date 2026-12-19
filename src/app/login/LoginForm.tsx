@@ -4,7 +4,7 @@ import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Store, Mail, Lock, Loader2, Eye, EyeOff } from "lucide-react";
-import Link from "next/link"; // ✅ ADD THIS IMPORT
+import Link from "next/link"; // ADD THIS IMPORT
 import { useToast, Toast } from "@/components/ui/toast";
 import Image from "next/image";
 import TurnstileWidget from "@/components/TurnstileWidget";
@@ -219,7 +219,7 @@ export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
           </button>
         </form>
 
-        {/* ✅ TAMBAHKAN INI - Forgot Password Link */}
+        {/* TAMBAHKAN INI - Forgot Password Link */}
         <div className="mt-6 text-center space-y-3">
           <Link
             href="/forgot-password"
@@ -229,7 +229,7 @@ export default function LoginForm({ logoUrl }: { logoUrl?: string | null }) {
             Lupa Password?
           </Link>
           <div className="rounded-lg border border-[#E5484D]/30 bg-[#7F1D1D]/25 px-4 py-3">
-            {/* PKG-I (23 Nov 2026, OTP): akun baru harus verifikasi email dulu.
+            {/* akun baru harus verifikasi email dulu.
                 Link dibuat menonjol (kotak aksen) supaya pemilik akun baru
                 langsung menemukan tempat memasukkan kode OTP. */}
             <Link

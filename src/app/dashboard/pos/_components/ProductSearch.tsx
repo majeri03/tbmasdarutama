@@ -25,7 +25,7 @@ export const ProductSearch = forwardRef<ProductSearchHandle, ProductSearchProps>
   const searchInputRef = useRef<HTMLInputElement>(null);
   const barcodeTimerRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
-  // ✅ Debounce search - tunggu 500ms setelah user berhenti ketik
+  // Debounce search - tunggu 500ms setelah user berhenti ketik
   useEffect(() => {
     const timer = setTimeout(() => {
       if (searchQuery.trim()) {
@@ -33,7 +33,7 @@ export const ProductSearch = forwardRef<ProductSearchHandle, ProductSearchProps>
       } else {
         onSearch(""); // Load all products if search empty
       }
-    }, 500); // ✅ 500ms delay
+    }, 500); // 500ms delay
 
     return () => clearTimeout(timer);
   }, [searchQuery, onSearch]);

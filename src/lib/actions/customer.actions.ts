@@ -53,7 +53,7 @@ export async function createCustomer(data: CreateCustomerInput, externalSession?
     // Validate input
     const validatedData = createCustomerSchema.parse(data);
 
-    // PKG-A (23 Nov 2026, perbaikan 7 item #7): hanya SATU customer UMUM
+    // hanya SATU customer UMUM
     // yang boleh ada di toko (dipakai POS untuk penjualan cepat).
     if (validatedData.type === "UMUM") {
       const existingUmum = await prisma.customer.findFirst({
@@ -142,7 +142,7 @@ export async function updateCustomer(id: string, data: UpdateCustomerInput, exte
       return { success: false, error: "Customer tidak ditemukan." };
     }
 
-    // PKG-A (23 Nov 2026, perbaikan 7 item #7): hanya SATU customer UMUM.
+    // hanya SATU customer UMUM.
     // Mengubah customer lain menjadi UMUM ditolak kalau UMUM sudah ada;
     // mengubah si UMUM itu sendiri tetap boleh.
     if (validatedData.type === "UMUM" && customer.type !== "UMUM") {
@@ -352,7 +352,7 @@ export async function getCustomers(filters?: { status?: "ACTIVE" | "INACTIVE" },
         city: true,
         province: true,
         type: true,
-        // PKG-A (23 Nov 2026, perbaikan 7 item #6): poin loyalitas customer.
+        // poin loyalitas customer.
         points: true,
         isActive: true,
       },
@@ -401,7 +401,7 @@ export async function getCustomers(filters?: { status?: "ACTIVE" | "INACTIVE" },
   }
 }
 
-//   ENSURE UMUM CUSTOMER (PKG-A, perbaikan 7 item #7)
+//   ENSURE UMUM CUSTOMER (, perbaikan 7 item #7)
 //   Ambil SATU-SATUNYA customer UMUM; kalau belum ada, buat baru
 //   (nama "Umum", kode berikutnya dari generateCustomerCode).
 //   Dipanggil dari jalur createSale (sale.actions.ts) dan dari
@@ -441,7 +441,7 @@ export async function ensureUmumCustomer(externalSession?: AuthSession | null) {
   }
 }
 
-//   ADJUST CUSTOMER POINTS (PKG-A, perbaikan 7 item #6)
+//   ADJUST CUSTOMER POINTS (, perbaikan 7 item #6)
 //   Dukungan server-side untuk penyesuaian poin manual oleh SUPER_ADMIN
 //   (UI-nya paket lain). delta boleh positif (tambah) atau negatif
 //   (kurang); hasil akhir tidak pernah di bawah 0. Customer UMUM tidak

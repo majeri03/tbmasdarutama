@@ -40,12 +40,12 @@ export async function verifyTurnstileToken(
     // development/test supaya pengembangan lokal tidak macet.
     if (process.env.NODE_ENV === "production") {
       console.error(
-        "[TURNSTILE_NOT_CONFIGURED] TURNSTILE_SECRET_KEY belum diisi di production — cek bot DITOLAK (fail closed). Pasang kunci di Vercel, lihat hardening-NOTES.md."
+        "[TURNSTILE_NOT_CONFIGURED] TURNSTILE_SECRET_KEY belum diisi di production — cek bot DITOLAK (fail closed). Pasang kunci di Vercel."
       );
       return false;
     }
     console.warn(
-      "[TURNSTILE_NOT_CONFIGURED] TURNSTILE_SECRET_KEY belum diisi — cek bot dilewati (fail open, hanya di non-production). Pasang kunci di Vercel, lihat hardening-NOTES.md."
+      "[TURNSTILE_NOT_CONFIGURED] TURNSTILE_SECRET_KEY belum diisi — cek bot dilewati (fail open, hanya di non-production). Pasang kunci di Vercel."
     );
     return true;
   }

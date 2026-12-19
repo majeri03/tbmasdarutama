@@ -31,12 +31,12 @@ export function ProductImageUploader({
 
     // Check max images
     if (images.length + files.length > maxImages) {
-      setUploadError(`Maksimal ${maxImages} gambar!`); // ✅ USE STATE
+      setUploadError(`Maksimal ${maxImages} gambar!`); // USE STATE
       return;
     }
 
     setUploading(true);
-    setUploadError(""); // ✅ CLEAR ERROR
+    setUploadError(""); // CLEAR ERROR
 
     try {
       const newImages: ProductImageForm[] = [];
@@ -46,14 +46,14 @@ export function ProductImageUploader({
 
         // Validate file type
         if (!file.type.startsWith("image/")) {
-          setUploadError(`File ${file.name} bukan gambar!`); // ✅ USE STATE
+          setUploadError(`File ${file.name} bukan gambar!`); // USE STATE
           continue;
         }
 
         // Validate file size (max 5MB)
         const maxSize = 5 * 1024 * 1024;
         if (file.size > maxSize) {
-          setUploadError(`File ${file.name} terlalu besar! Maksimal 5MB.`); // ✅ USE STATE
+          setUploadError(`File ${file.name} terlalu besar! Maksimal 5MB.`); // USE STATE
           continue;
         }
 
@@ -61,7 +61,7 @@ export function ProductImageUploader({
         // kualitas 0.6) — sebelumnya file asli sampai 5MB diunggah mentah.
         const fileToUpload = await compressImageFile(file);
 
-        // ✅ Upload to Cloudflare R2 via API
+        // Upload to Cloudflare R2 via API
         const formData = new FormData();
         formData.append("file", fileToUpload);
         formData.append("folder", "products");
@@ -85,11 +85,11 @@ export function ProductImageUploader({
       }
 
       onChange([...images, ...newImages]);
-      setUploadError(""); // ✅ CLEAR ERROR ON SUCCESS
+      setUploadError(""); // CLEAR ERROR ON SUCCESS
     } catch (error) {
       console.error("Error uploading images:", error);
       const errorMessage = error instanceof Error ? error.message : "Gagal mengupload gambar!";
-      setUploadError(errorMessage); // ✅ USE STATE
+      setUploadError(errorMessage); // USE STATE
     } finally {
       setUploading(false);
     }

@@ -1,8 +1,8 @@
 // LINE 1-15, TAMBAHKAN import:
 "use client";
 
-import { useState, useEffect, useCallback } from "react";  // ✅ tambah useCallback
-import { ShoppingCart, Filter, FileText, Pencil, ChevronLeft, ChevronRight } from "lucide-react";  // ✅ hapus Download
+import { useState, useEffect, useCallback } from "react";  // tambah useCallback
+import { ShoppingCart, Filter, FileText, Pencil, ChevronLeft, ChevronRight } from "lucide-react";  // hapus Download
 import { useSession } from "next-auth/react";
 import { hasPermission } from "@/lib/utils/role";
 import { getSales } from "@/lib/actions/sale.actions";
@@ -16,14 +16,14 @@ import { SaleStatusBadge } from "./_components/SaleStatusBadge";
 import { PaymentMethodBadge } from "./_components/PaymentMethodBadge";
 import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
-import { SaleStatus, PaymentMethod } from "@prisma/client";  // ✅ TAMBAH INI
+import { SaleStatus, PaymentMethod } from "@prisma/client";  // TAMBAH INI
 import { DeleteSaleDialog } from "./_components/DeleteSaleDialog";
 interface Sale {
     id: string;
     invoiceNumber: string;
     saleDate: Date;
-    status: SaleStatus;  // ✅ FIX: ganti ke SaleStatus
-    paymentMethod: PaymentMethod;  // ✅ FIX: ganti ke PaymentMethod
+    status: SaleStatus;  // FIX: ganti ke SaleStatus
+    paymentMethod: PaymentMethod;  // FIX: ganti ke PaymentMethod
     grandTotal: number;  // sudah benar
     customer: {
         code: string;
@@ -32,8 +32,8 @@ interface Sale {
     cashier: {
         name: string;
     };
-    // Salesman ditambahkan PKG-A (Sale.salesmanId + relasi + getSales include).
-    // Opsional supaya halaman tetap jalan sebelum PKG-A: tanpa data, tampil "-".
+    // Salesman ditambahkan (Sale.salesmanId + relasi + getSales include).
+    // Opsional supaya halaman tetap jalan sebelum tanpa data, tampil "-".
     salesman?: {
         name: string;
     } | null;

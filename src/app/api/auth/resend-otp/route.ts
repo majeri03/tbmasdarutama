@@ -3,7 +3,7 @@ import { successResponse, errorResponse } from "@/lib/utils/api";
 import { resendVerificationOtp } from "@/lib/actions/email-verification.actions";
 
 // APK OTP (24 Nov 2026): route tipis REST di atas server action web
-// resendVerificationOtp (PKG-I 23 Nov 2026). TIDAK ada skema OTP baru:
+// resendVerificationOtp (23 Nov 2026). TIDAK ada skema OTP baru:
 // kode 6 digit, hash SHA-256, kedaluwarsa 15 menit — sama seperti web.
 // Rate limit kirim ulang tetap di dalam action: 1x/menit dan 5x/jam
 // per email. Route ini PUBLIK (tanpa login), sama seperti halaman web

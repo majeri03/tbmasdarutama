@@ -215,7 +215,7 @@ export async function getPOSCustomers(search?: string) {
     }
     requirePermission(session, "ACCESS_POS");
 
-    // PKG-E (23 Nov 2026, perbaikan 7 item #7): pastikan SATU customer
+    // pastikan SATU customer
     // Umum selalu ada supaya POS bisa auto-select untuk penjualan cepat.
     // Best-effort — kalau gagal, daftar customer tetap dimuat apa adanya.
     try {
@@ -287,7 +287,7 @@ export async function createPosTransaction(data: CreateSaleInput) {
       return { success: false, error: "Customer tidak ditemukan." };
     }
 
-    // PKG-E (23 Nov 2026, perbaikan 7 item #5): salesman wajib ada +
+    // salesman wajib ada +
     // aktif kalau diisi. Dicatat internal saja — TIDAK PERNAH dicetak di
     // invoice/struk/surat jalan.
     if (validated.salesmanId) {
@@ -378,7 +378,7 @@ export async function createPosTransaction(data: CreateSaleInput) {
 
         // 0. Poin loyalitas (Round 2 P5b): hitung DI SINI supaya bisa
         // disimpan di Sale.pointsEarned. Syarat & rumus sama seperti
-        // createSale (PKG-E #6).
+        // createSale.
         const pointsSetting = await tx.storeSetting.findFirst({
           select: { pointsEnabled: true, pointsRupiahPerPoint: true },
         });
@@ -398,7 +398,7 @@ export async function createPosTransaction(data: CreateSaleInput) {
                 customerId: validated.customerId,
                 cashierId: session.user.id,
                 pointsEarned,
-                // PKG-E (23 Nov 2026, perbaikan 7 item #5): salesman
+                // salesman
                 // tercatat internal saja — tidak pernah dicetak.
                 salesmanId: validated.salesmanId || null,
                 totalAmount: prepared.totalAmount,

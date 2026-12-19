@@ -70,7 +70,7 @@ export const getPublicLandingData = cache(async () => {
       name: product.name,
       description: product.description,
       sellingPrice: product.productUnits[0]?.sellPrice 
-        ? decimalToNumber(product.productUnits[0].sellPrice) // ✅ Convert
+        ? decimalToNumber(product.productUnits[0].sellPrice) // Convert
         : 0,
       imageUrl: product.productImages[0]?.imageUrl || null,
       category: product.category,
