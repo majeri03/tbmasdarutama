@@ -4,6 +4,8 @@ import { useState, useRef } from "react";
 import ReportLayout from "../_components/ReportLayout";
 import ReportDownloadButton from "../_components/ReportDownloadButton";
 import InventoryReportContent from "./_components/InventoryReportContent";
+import ReportPagination from "../_components/ReportPagination";
+import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 import { getInventoryReport } from "@/lib/actions/report.actions";
 import type { ReportStoreInfo } from "../_components/report-types";
 import { useReactToPrint } from 'react-to-print';
@@ -37,6 +39,7 @@ interface InventoryReportData {
     products: ProductData[];
     summary: InventorySummary;
     store?: ReportStoreInfo | null;
+    pagination?: ReportPaginationInfo;
 }
 
 export default function InventoryReportPage() {
@@ -45,11 +48,11 @@ export default function InventoryReportPage() {
     const [reportData, setReportData] = useState<InventoryReportData | null>(null);
     const [error, setError] = useState<string | null>(null);
 
-    const handleGenerateReport = async () => {
+    const handleGenerateReport = async (page: number = 1) => {
         setIsLoading(true);
         setError(null);
         try {
-            const result = await getInventoryReport({});
+            const result = await getInventoryReport({ page, limit: 50 });
 
             if (result.success && result.data) {
                 setReportData(result.data as unknown as InventoryReportData);
@@ -99,7 +102,7 @@ export default function InventoryReportPage() {
       {reportData ? (
                 <>
                     <div className="mb-4 flex gap-3 justify-end print:hidden">
-                        <button onClick={handleGenerateReport} className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-semibold text-stone-100 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50">
+                        <button onClick={() => handleGenerateReport(reportData.pagination?.page ?? 1)} className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-semibold text-stone-100 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50">
                             Refresh Data
                         </button>
                         <ReportDownloadButton
@@ -111,11 +114,18 @@ export default function InventoryReportPage() {
                     <div ref={printRef}>
                         <InventoryReportContent data={reportData} />
                     </div>
+                    <ReportPagination
+                        pagination={reportData.pagination}
+                        shown={reportData.products.length}
+                        label="produk"
+                        disabled={isLoading}
+                        onPageChange={(page) => handleGenerateReport(page)}
+                    />
                 </>
             ) : (
                 <div className="text-center py-12">
                     <p className="text-stone-400 mb-4">Klik tombol di bawah untuk generate laporan</p>
-                    <button onClick={handleGenerateReport} className="inline-flex items-center gap-2 rounded-lg bg-[#7F1D1D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#991B1B] disabled:cursor-not-allowed disabled:opacity-50">
+                    <button onClick={() => handleGenerateReport(1)} className="inline-flex items-center gap-2 rounded-lg bg-[#7F1D1D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#991B1B] disabled:cursor-not-allowed disabled:opacity-50">
                         Generate Laporan
                     </button>
                     {error && (

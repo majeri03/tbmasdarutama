@@ -41,6 +41,13 @@ export default function FinancialReportContent({ data, dateFrom, dateTo }: Finan
         storePhone={store?.phone}
       />
 
+      <p className="mb-4 text-xs text-stone-400 print:text-gray-600">
+        Pendapatan hanya menghitung penjualan selesai/lunas (COMPLETED).
+        Penjualan kredit belum lunas (PENDING), retur (RETURN), dan batal
+        (CANCELLED) tidak masuk pendapatan maupun HPP — sama seperti
+        Laporan Penjualan dan dashboard.
+      </p>
+
       <ReportSummary
         title="Pendapatan"
         items={[

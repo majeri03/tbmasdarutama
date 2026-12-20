@@ -4,6 +4,8 @@ import ReportSummary, { ReportSectionTitle } from "../../_components/ReportSumma
 import type { ReportStoreInfo } from "../../_components/report-types";
 import { formatDateWita } from "../../_components/report-datetime";
 import { formatCurrency } from "@/lib/utils/pdf-helpers";
+import { ReportRowsNotice } from "../../_components/ReportPagination";
+import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 
 interface SaleData {
   id: string;
@@ -28,13 +30,15 @@ interface SalesReportContentProps {
     sales: SaleData[];
     summary: SalesSummary;
     store?: ReportStoreInfo | null;
+    pagination?: ReportPaginationInfo;
   };
   dateFrom: string;
   dateTo: string;
 }
 
 export default function SalesReportContent({ data, dateFrom, dateTo }: SalesReportContentProps) {
-  const { sales, summary, store } = data;
+  const { sales, summary, store, pagination } = data;
+  const rowOffset = pagination ? (pagination.page - 1) * pagination.pageSize : 0;
   // Label periode + tanggal transaksi diformat eksplisit zona WITA
   // (item 139/147): formatDate lama memakai zona lokal runtime.
   const period = `${formatDateWita(dateFrom)} - ${formatDateWita(dateTo)}`;
@@ -67,6 +71,13 @@ export default function SalesReportContent({ data, dateFrom, dateTo }: SalesRepo
         }))}
       />
 
+      <p className="mb-4 text-xs text-stone-400 print:text-gray-600">
+        Omzet hanya menghitung penjualan selesai/lunas (COMPLETED).
+        Penjualan kredit belum lunas (PENDING), retur (RETURN), dan batal
+        (CANCELLED) tidak masuk total — sama seperti dashboard.
+      </p>
+      <ReportRowsNotice pagination={pagination} shown={sales.length} label="transaksi" />
+
       {/* Sales Table */}
       <div className="overflow-x-auto">
         <ReportSectionTitle>Detail Transaksi</ReportSectionTitle>
@@ -85,7 +96,7 @@ export default function SalesReportContent({ data, dateFrom, dateTo }: SalesRepo
           <tbody>
             {sales.map((sale, index) => (
               <tr key={sale.id} className="border-b border-white/10 print:border-gray-200 even:bg-white/[0.04] print:even:bg-[#FAFAFA]">
-                <td className="px-3 py-2">{index + 1}</td>
+                <td className="px-3 py-2">{rowOffset + index + 1}</td>
                 <td className="px-3 py-2 font-mono text-xs">{sale.invoiceNumber}</td>
                 <td className="px-3 py-2">{formatDateWita(sale.saleDate)}</td>
                 <td className="px-3 py-2">{sale.customer?.name || "Walk-in"}</td>

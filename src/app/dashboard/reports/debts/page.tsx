@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import ReportLayout from "../_components/ReportLayout";
 import ReportDownloadButton from "../_components/ReportDownloadButton";
 import DebtsReportContent from "./_components/DebtsReportContent";
+import ReportPagination from "../_components/ReportPagination";
 import { getDebtsReport } from "@/lib/actions/report.actions";
 import type { ReportStoreInfo } from "../_components/report-types";
 import { useReactToPrint } from 'react-to-print';
@@ -43,6 +44,13 @@ interface DebtsReportData {
   customerDebtSummary: DebtSummary;
   supplierDebtSummary: DebtSummary;
   store?: ReportStoreInfo | null;
+  pagination?: {
+    page: number;
+    limit: number;
+    totalCustomerDebts: number;
+    totalSupplierDebts: number;
+    totalPages: number;
+  };
 }
 
 export default function DebtsReportPage() {
@@ -51,11 +59,11 @@ export default function DebtsReportPage() {
   const [reportData, setReportData] = useState<DebtsReportData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const handleGenerateReport = async () => {
+  const handleGenerateReport = async (page: number = 1) => {
     setIsLoading(true);
     setError(null);
     try {
-      const result = await getDebtsReport({});
+      const result = await getDebtsReport({ page, limit: 50 });
 
       if (result.success && result.data) {
         setReportData(result.data as unknown as DebtsReportData);
@@ -99,7 +107,7 @@ export default function DebtsReportPage() {
       {reportData ? (
         <>
           <div className="mb-4 flex gap-3 justify-end print:hidden">
-            <button onClick={handleGenerateReport} className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-semibold text-stone-100 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50">
+            <button onClick={() => handleGenerateReport(reportData.pagination?.page ?? 1)} className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-semibold text-stone-100 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50">
               Refresh Data
             </button>
             <ReportDownloadButton
@@ -111,11 +119,33 @@ export default function DebtsReportPage() {
           <div ref={printRef}>
             <DebtsReportContent data={reportData} />
           </div>
+          <ReportPagination
+            pagination={
+              reportData.pagination
+                ? {
+                    page: reportData.pagination.page,
+                    pageSize: reportData.pagination.limit,
+                    total: Math.max(
+                      reportData.pagination.totalCustomerDebts,
+                      reportData.pagination.totalSupplierDebts
+                    ),
+                    totalPages: reportData.pagination.totalPages,
+                  }
+                : undefined
+            }
+            shown={Math.max(
+              reportData.customerDebts.length,
+              reportData.supplierDebts.length
+            )}
+            label="baris piutang/hutang"
+            disabled={isLoading}
+            onPageChange={(page) => handleGenerateReport(page)}
+          />
         </>
       ) : (
         <div className="text-center py-12">
           <p className="text-stone-400 mb-4">Klik tombol di bawah untuk generate laporan</p>
-          <button onClick={handleGenerateReport} className="inline-flex items-center gap-2 rounded-lg bg-[#7F1D1D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#991B1B] disabled:cursor-not-allowed disabled:opacity-50">
+          <button onClick={() => handleGenerateReport(1)} className="inline-flex items-center gap-2 rounded-lg bg-[#7F1D1D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#991B1B] disabled:cursor-not-allowed disabled:opacity-50">
             Generate Laporan
           </button>
           {error && (

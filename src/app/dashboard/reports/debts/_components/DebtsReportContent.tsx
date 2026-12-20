@@ -4,6 +4,8 @@ import ReportSummary, { ReportSectionTitle } from "../../_components/ReportSumma
 import type { ReportStoreInfo } from "../../_components/report-types";
 import { formatDateWita } from "../../_components/report-datetime";
 import { formatCurrency } from "@/lib/utils/pdf-helpers";
+import { ReportRowsNotice } from "../../_components/ReportPagination";
+import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 
 interface CustomerDebt {
   id: string;
@@ -41,11 +43,35 @@ interface DebtsReportContentProps {
     customerDebtSummary: DebtSummary;
     supplierDebtSummary: DebtSummary;
     store?: ReportStoreInfo | null;
+    pagination?: {
+      page: number;
+      limit: number;
+      totalCustomerDebts: number;
+      totalSupplierDebts: number;
+      totalPages: number;
+    };
   };
 }
 
 export default function DebtsReportContent({ data }: DebtsReportContentProps) {
-  const { customerDebts, supplierDebts, customerDebtSummary, supplierDebtSummary, store } = data;
+  const { customerDebts, supplierDebts, customerDebtSummary, supplierDebtSummary, store, pagination } = data;
+  const rowOffset = pagination ? (pagination.page - 1) * pagination.limit : 0;
+  const customerPagination: ReportPaginationInfo | undefined = pagination
+    ? {
+        page: pagination.page,
+        pageSize: pagination.limit,
+        total: pagination.totalCustomerDebts,
+        totalPages: pagination.totalPages,
+      }
+    : undefined;
+  const supplierPagination: ReportPaginationInfo | undefined = pagination
+    ? {
+        page: pagination.page,
+        pageSize: pagination.limit,
+        total: pagination.totalSupplierDebts,
+        totalPages: pagination.totalPages,
+      }
+    : undefined;
 
   return (
     <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-[#111111]">
@@ -89,6 +115,7 @@ export default function DebtsReportContent({ data }: DebtsReportContentProps) {
       {/* Customer Debts Table */}
       <div className="mb-8">
         <ReportSectionTitle>Detail Piutang Customer</ReportSectionTitle>
+        <ReportRowsNotice pagination={customerPagination} shown={customerDebts.length} label="piutang" />
         {/* WS-4 (27 Nov 2026): tabel 7 kolom butuh scroll horizontal di HP. */}
         <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
@@ -107,7 +134,7 @@ export default function DebtsReportContent({ data }: DebtsReportContentProps) {
           <tbody>
             {customerDebts.map((debt, index) => (
               <tr key={debt.id} className="border-b border-white/10 print:border-gray-200 even:bg-white/[0.04] print:even:bg-[#FAFAFA]">
-                <td className="px-3 py-2">{index + 1}</td>
+                <td className="px-3 py-2">{rowOffset + index + 1}</td>
                 <td className="px-3 py-2">
                   <div className="font-semibold">{debt.customer.name}</div>
                   <div className="text-xs text-stone-400 print:text-[#6B7280]">{debt.customer.phone}</div>
@@ -137,6 +164,7 @@ export default function DebtsReportContent({ data }: DebtsReportContentProps) {
       {/* Supplier Debts Table */}
       <div className="mb-8">
         <ReportSectionTitle>Detail Hutang Supplier</ReportSectionTitle>
+        <ReportRowsNotice pagination={supplierPagination} shown={supplierDebts.length} label="hutang" />
         {/* WS-4 (27 Nov 2026): tabel 7 kolom butuh scroll horizontal di HP. */}
         <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
@@ -155,7 +183,7 @@ export default function DebtsReportContent({ data }: DebtsReportContentProps) {
           <tbody>
             {supplierDebts.map((debt, index) => (
               <tr key={debt.id} className="border-b border-white/10 print:border-gray-200 even:bg-white/[0.04] print:even:bg-[#FAFAFA]">
-                <td className="px-3 py-2">{index + 1}</td>
+                <td className="px-3 py-2">{rowOffset + index + 1}</td>
                 <td className="px-3 py-2">
                   <div className="font-semibold">{debt.supplier.name}</div>
                   <div className="text-xs text-stone-400 print:text-[#6B7280]">{debt.supplier.phone}</div>

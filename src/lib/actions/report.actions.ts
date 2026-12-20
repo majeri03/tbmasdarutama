@@ -3,9 +3,13 @@
 import { resolveActionSession } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { SaleStatus, DebtStatus, PurchaseStatus } from "@prisma/client";
+import { DebtStatus, PurchaseStatus } from "@prisma/client";
 import { requirePermission, type AuthSession } from "../utils/role";
 import { resolveReportDateRange, resolvePagination } from "@/lib/pure/report-range";
+import {
+  OMZET_SALE_STATUSES,
+  isSaleStatusName,
+} from "@/lib/pure/report-dashboard-definitions";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -141,6 +145,9 @@ export async function getSalesReport(filters: ReportFilters, externalSession?: A
     }
     requirePermission(session, "VIEW_REPORTS");
     const { customerId, status } = filters;
+    if (status && !isSaleStatusName(status)) {
+      return { success: false, error: "Status penjualan tidak valid" };
+    }
     // Round 2 P7 (WEB-PERF-01): tanpa rentang, default 90 hari terakhir
     // (dulu: seluruh tabel). Baris dipaging; ringkasan dihitung dari
     // AGREGAT (bukan dari baris halaman ini) supaya total tetap benar —
@@ -158,10 +165,15 @@ export async function getSalesReport(filters: ReportFilters, externalSession?: A
         { saleDate: { gte: startOfWitaDay(range.dateFrom) } },
         { saleDate: { lte: endOfWitaDay(range.dateTo) } },
         customerId ? { customerId } : {},
-        // Aturan bersama laporan (item 142): hanya CANCELLED yang
-        // dikeluarkan. Filter status eksplisit (mis. untuk melihat yang
-        // dibatalkan) tetap dihormati.
-        status ? { status: status as SaleStatus } : { status: { not: SaleStatus.CANCELLED } },
+        // Definisi omzet bersama laporan + dashboard: hanya penjualan
+        // COMPLETED (selesai/lunas). PENDING = kredit belum lunas,
+        // RETURN = barang kembali, CANCELLED = batal — ketiganya bukan
+        // omzet. Lihat pure/report-dashboard-definitions.ts. Filter
+        // status eksplisit (mis. untuk melihat yang PENDING) tetap
+        // dihormati; ringkasan lalu mengikuti status yang diminta itu.
+        status
+          ? { status }
+          : { status: { in: OMZET_SALE_STATUSES } },
       ],
     };
 
@@ -364,11 +376,11 @@ export async function getFinancialReport(filters: DateRangeFilter, externalSessi
     const sales = await prisma.sale.findMany({
       where: {
         AND: [
-          // Aturan bersama laporan (item 142): hanya CANCELLED yang
-          // dikeluarkan — sama seperti Laporan Penjualan. Dulu hanya
-          // COMPLETED, sehingga laporan keuangan menghitung 7 transaksi
-          // sementara laporan penjualan menghitung 10 (selisih Rp7.650).
-          { status: { not: SaleStatus.CANCELLED } },
+          // Definisi omzet yang sama dengan Laporan Penjualan dan
+          // dashboard: hanya COMPLETED. PENDING/RETURN/CANCELLED tidak
+          // masuk pendapatan maupun HPP. Lihat
+          // pure/report-dashboard-definitions.ts.
+          { status: { in: OMZET_SALE_STATUSES } },
           { saleDate: { gte: startOfWitaDay(range.dateFrom) } },
           { saleDate: { lte: endOfWitaDay(range.dateTo) } },
         ],
