@@ -9,7 +9,7 @@ import {
   type CreateCustomerInput,
   type UpdateCustomerInput,
 } from "@/lib/validations/customer.schema";
-import { Prisma, PaymentMethod } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { requireMinimumRole, requirePermission, type AuthSession } from "../utils/role";
 
 //GENERATE CUSTOMER CODE
@@ -361,14 +361,12 @@ export async function getCustomers(filters?: { status?: "ACTIVE" | "INACTIVE" },
       },
     });
 
-    // WS-8 (25 Nov 2026): total belanja lunas per customer — agregat
-    // TAMPILAN saja, satu query groupBy. Definisi: jumlah grandTotal
-    // penjualan customer dengan status COMPLETED dan paymentMethod BUKAN
-    // CREDIT — basis yang sama dengan syarat dapat poin (pos.actions.ts /
-    // sale.actions.ts: poin hanya dari penjualan lunas, bukan CREDIT,
-    // bukan Umum). CREDIT tidak masuk total ini supaya total belanja
-    // sejalan dengan poin yang didapat; CANCELLED / RETURN / PENDING
-    // juga tidak masuk. Rumus poin dan saldo poin TIDAK diubah.
+    // Total belanja lunas per customer — agregat TAMPILAN saja, satu
+    // query groupBy. Definisi: jumlah grandTotal penjualan customer
+    // berstatus COMPLETED. Penjualan kredit yang piutangnya sudah
+    // lunas berstatus COMPLETED dan sekarang juga memberi poin, jadi
+    // ikut dihitung; kredit yang belum lunas berstatus PENDING dan
+    // tidak masuk. CANCELLED / RETURN juga tidak masuk.
     const ids = customers.map((c) => c.id);
     const belanjaTotals = ids.length
       ? await prisma.sale.groupBy({
@@ -376,7 +374,6 @@ export async function getCustomers(filters?: { status?: "ACTIVE" | "INACTIVE" },
           where: {
             customerId: { in: ids },
             status: "COMPLETED",
-            paymentMethod: { not: PaymentMethod.CREDIT },
           },
           _sum: { grandTotal: true },
         })

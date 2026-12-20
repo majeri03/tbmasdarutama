@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { pointsEarnedForSale, applyPointsDelta } from "./points";
+import { pointsEarnedForSale, applyPointsDelta, pointsForSettledCreditSale } from "./points";
 
 describe("pointsEarnedForSale", () => {
   const base = {
@@ -31,5 +31,29 @@ describe("applyPointsDelta", () => {
   it("dijepit di 0 — poin tidak boleh negatif", () => {
     expect(applyPointsDelta(10, -25)).toBe(0);
     expect(applyPointsDelta(0, -5)).toBe(0);
+  });
+});
+
+describe("pointsForSettledCreditSale", () => {
+  const base = {
+    customerType: "REGULER",
+    grandTotal: 10000,
+    alreadyEarned: 0,
+    pointsEnabled: true,
+    rate: 10000,
+  };
+  it("kredit Rp10.000 lunas dapat 1 poin seperti tunai", () => {
+    expect(pointsForSettledCreditSale(base)).toBe(1);
+  });
+  it("tidak dobel bila poin sudah pernah diberikan", () => {
+    expect(pointsForSettledCreditSale({ ...base, alreadyEarned: 1 })).toBe(0);
+    expect(
+      pointsForSettledCreditSale({ ...base, grandTotal: 255000, alreadyEarned: 20 })
+    ).toBe(5);
+  });
+  it("UMUM, poin mati, dan total di bawah rate tidak dapat poin", () => {
+    expect(pointsForSettledCreditSale({ ...base, customerType: "UMUM" })).toBe(0);
+    expect(pointsForSettledCreditSale({ ...base, pointsEnabled: false })).toBe(0);
+    expect(pointsForSettledCreditSale({ ...base, grandTotal: 9999 })).toBe(0);
   });
 });

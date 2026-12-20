@@ -9,7 +9,7 @@ import {
   getBotActorUserId,
   toNum,
 } from "@/lib/bot-auth";
-import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
+import { withUniqueRetry, recordDebtPaymentCash, awardSettledCreditPoints } from "@/lib/utils/stock-units";
 import { DebtStatus, PaymentMethod } from "@prisma/client";
 import {
   getIdempotencyKey,
@@ -298,6 +298,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
                   : {}),
               },
             });
+
+            // Kredit yang lunas berhak atas poin seperti tunai.
+            if (newStatus === DebtStatus.PAID) {
+              await awardSettledCreditPoints(tx, debt.saleId);
+            }
           }
 
           return { payment, debt: updated };
