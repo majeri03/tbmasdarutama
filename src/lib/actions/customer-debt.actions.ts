@@ -7,7 +7,7 @@ import { auth } from "@/lib/auth";
 import { DebtStatus, Prisma } from "@prisma/client";
 import { addPaymentSchema, AddPaymentInput } from "@/lib/validations/customer-debt.schema";
 import { requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession } from "@/lib/utils/role";
-import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
+import { withUniqueRetry, recordDebtPaymentCash, awardSettledCreditPoints } from "@/lib/utils/stock-units";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { witaTomorrowStartUtc } from "@/lib/pure/wita-days";
 
@@ -478,6 +478,11 @@ export async function addCustomerDebtPayment(input: AddPaymentInput, externalSes
           where: { id: debt.saleId },
           data: saleUpdateData,
         });
+
+        // Kredit yang lunas berhak atas poin seperti penjualan tunai.
+        if (newStatus === DebtStatus.PAID) {
+          await awardSettledCreditPoints(tx, debt.saleId);
+        }
       }
 
       return { payment, debt: updatedDebt };

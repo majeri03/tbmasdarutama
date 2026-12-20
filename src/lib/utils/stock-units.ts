@@ -9,7 +9,7 @@ import {
   validateDeliveryMaps,
   subtractSaleQuantitiesPure,
 } from "@/lib/pure/delivery-reconciliation";
-import { pointsEarnedForSale } from "@/lib/pure/points";
+import { pointsEarnedForSale, pointsForSettledCreditSale } from "@/lib/pure/points";
 export {
   toPrimaryQuantity,
   primaryQuantityOrThrow,
@@ -418,6 +418,52 @@ export async function recordDebtPaymentCash(
       userId: args.userId,
     },
   });
+}
+
+/**
+ * Beri poin loyalitas saat piutang penjualan kredit lunas.
+ * Penjualan kredit tidak dapat poin saat dibuat; hak poinnya sama
+ * seperti penjualan tunai sebesar grandTotal, diberikan sekali saat
+ * lunas. Sale.pointsEarned menjadi penanda supaya tidak dobel, dan
+ * pembatalan sesudahnya mengembalikan jumlah yang benar.
+ * Dipanggil di dalam transaksi pembayaran yang melunaskan piutang.
+ */
+export async function awardSettledCreditPoints(
+  tx: Prisma.TransactionClient,
+  saleId: string
+): Promise<number> {
+  const sale = await tx.sale.findUnique({
+    where: { id: saleId },
+    select: {
+      customerId: true,
+      grandTotal: true,
+      pointsEarned: true,
+      customer: { select: { type: true } },
+    },
+  });
+  if (!sale?.customerId) return 0;
+
+  const setting = await tx.storeSetting.findFirst({
+    select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+  });
+  const due = pointsForSettledCreditSale({
+    customerType: sale.customer?.type,
+    grandTotal: Number(sale.grandTotal),
+    alreadyEarned: Number(sale.pointsEarned ?? 0),
+    pointsEnabled: setting?.pointsEnabled ?? true,
+    rate: setting?.pointsRupiahPerPoint ?? 10000,
+  });
+  if (due <= 0) return 0;
+
+  await tx.customer.update({
+    where: { id: sale.customerId },
+    data: { points: { increment: due } },
+  });
+  await tx.sale.update({
+    where: { id: saleId },
+    data: { pointsEarned: { increment: due } },
+  });
+  return due;
 }
 
 /**

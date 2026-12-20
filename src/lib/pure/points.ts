@@ -31,3 +31,24 @@ export function applyPointsDelta(
 ): number {
   return Math.max(0, currentPoints + delta);
 }
+
+/**
+ * Poin yang masih harus diberikan saat penjualan kredit lunas.
+ * Penjualan kredit tidak dapat poin saat dibuat; begitu piutangnya
+ * lunas, customer berhak atas poin yang sama seperti penjualan tunai
+ * sebesar grandTotal. Dikurangi poin yang sudah pernah diberikan
+ * untuk penjualan ini supaya cicilan/pelunasan tidak menggandakan.
+ */
+export function pointsForSettledCreditSale(args: {
+  customerType?: string | null;
+  grandTotal: number;
+  alreadyEarned: number;
+  pointsEnabled: boolean;
+  rate: number;
+}): number {
+  if (args.customerType === "UMUM") return 0;
+  if (args.grandTotal <= 0) return 0;
+  if (!args.pointsEnabled || args.rate <= 0) return 0;
+  const entitled = Math.floor(args.grandTotal / args.rate);
+  return Math.max(0, entitled - Math.max(0, args.alreadyEarned));
+}
