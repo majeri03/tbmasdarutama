@@ -16,7 +16,9 @@ export async function GET() {
     }
 
     const role = (session.user.role || "").toUpperCase().replace(/[\s-]+/g, "_") as Role;
-    const allowedPages = await getAllowedPagesForRole(role);
+    // Role dibaca ulang dari sesi di dalam action — tidak diteruskan
+    // sebagai parameter supaya tidak ada jalur role dari klien.
+    const allowedPages = await getAllowedPagesForRole();
 
     if (role === "SUPER_ADMIN") {
       const matrixResult = await getPageAccessMatrix(session);

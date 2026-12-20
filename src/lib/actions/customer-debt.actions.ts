@@ -10,6 +10,7 @@ import { requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession
 import { withUniqueRetry, recordDebtPaymentCash, awardSettledCreditPoints } from "@/lib/utils/stock-units";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { witaTomorrowStartUtc } from "@/lib/pure/wita-days";
+import { flipAllOverdueDebts } from "@/lib/services/overdue-debts.service";
 
 //GET ALL CUSTOMER DEBTS
 export async function getAllCustomerDebts(filters?: {
@@ -601,46 +602,20 @@ export async function updateOverdueDebts() {
   }
 }
 
-// M-18: satu fungsi untuk cron — membalik status OVERDUE untuk hutang
-// pelanggan DAN hutang supplier yang lewat jatuh tempo & belum lunas.
-// Dipanggil dari endpoint cron /api/notifications/check-overdue (paket
-// perbaikan notifikasi): NotificationService.checkOverdueAndLowStock()
-// harus memanggil updateAllOverdueDebts() ini, atau cron-job.org memanggil
-// endpoint yang memanggilnya. Sebelumnya status OVERDUE hanya berubah saat
-// admin membuka halaman daftar hutang — tidak pernah ada pemicu berkala.
-//
-// `force: true` — route cron memanggil fungsi ini
-// TANPA sesi web (cron secret, bukan cookie), jadi cek `auth()` di bawah
-// selalu gagal dan fungsi ini diam-diam mengembalikan `skipped: true`:
-// status OVERDUE tidak pernah dibalik oleh cron. Route sudah
-// mengautentikasi pemanggilnya sendiri (cron secret / ADMIN+), jadi
-// route boleh memaksa dengan force. Pemanggil halaman biasa tetap
-// memakai jalur sesi (tanpa force).
-export async function updateAllOverdueDebts(options?: { force?: boolean }) {
+// Membalik status OVERDUE hutang pelanggan DAN hutang supplier yang
+// lewat jatuh tempo & belum lunas — jalur halaman biasa, selalu butuh
+// sesi ADMIN. Inti tanpa gerbang ada di
+// services/overdue-debts.service.ts (tanpa "use server"): route cron
+// /api/notifications/check-overdue yang sudah mengautentikasi
+// pemanggilnya sendiri (cron secret / ADMIN+) memanggil inti itu
+// langsung dari server. Dulu fungsi ini menerima parameter
+// { force: true } dari pemanggil mana pun, sehingga klien tanpa login
+// bisa melewati cek sesi — parameter itu sudah dihapus, argumen
+// tambahan dari klien diabaikan.
+export async function updateAllOverdueDebts() {
   const session = await auth();
-  if (!options?.force && !hasMinimumRole(session, "ADMIN")) {
+  if (!hasMinimumRole(session, "ADMIN")) {
     return { success: true, skipped: true, message: "Overdue update dilewati (butuh ADMIN)" };
   }
-  try {
-    // FIX AUDIT (9 Des 2026, LOG-403): lihat updateOverdueDebts di atas.
-    const today = witaTomorrowStartUtc(new Date());
-    const where = {
-      dueDate: { lt: today },
-      status: { in: [DebtStatus.UNPAID, DebtStatus.PARTIAL] },
-    };
-    const [customer, supplier] = await Promise.all([
-      prisma.customerDebt.updateMany({ where, data: { status: DebtStatus.OVERDUE } }),
-      prisma.supplierDebt.updateMany({ where, data: { status: DebtStatus.OVERDUE } }),
-    ]);
-    return {
-      success: true,
-      message: "Overdue debts updated",
-      count: customer.count + supplier.count,
-      customerCount: customer.count,
-      supplierCount: supplier.count,
-    };
-  } catch (error) {
-    console.error("Error updating overdue debts:", error);
-    return { success: false, error: "Failed to update overdue debts" };
-  }
+  return flipAllOverdueDebts();
 }

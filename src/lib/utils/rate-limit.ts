@@ -123,6 +123,76 @@ export async function recordRateLimitHit(
   }
 }
 
+/**
+ * Klaim SATU slot rate limit secara ATOMIK: cek batas + naikkan hitungan
+ * dalam satu update bersyarat, jadi kiriman bersamaan tidak bisa lolos
+ * berbarengan melewati batas (pola cek-lalu-catat isRateLimited +
+ * recordRateLimitHit bisa dilewati gelombang request paralel).
+ * Mengembalikan true bila slot didapat (request boleh jalan), false bila
+ * jatah jendela ini sudah habis.
+ *
+ * Gagal TERBUKA saat DB error (true), sama seperti isRateLimited untuk
+ * jalur non-login: gerbang utama OTP adalah batas percobaan per token
+ * yang atomik, rate limit IP hanya lapisan tambahan.
+ */
+export async function claimRateLimitSlot(
+  key: string,
+  maxAttempts: number,
+  windowMs: number
+): Promise<boolean> {
+  try {
+    // Maksimal 3 putaran: tiap putaran kalah balapan berarti pemenang
+    // sudah mengubah baris (membuat/mereset/menaikkan), putaran berikut
+    // menilai keadaan terbaru.
+    for (let round = 0; round < 3; round++) {
+      const now = new Date();
+      const cutoff = new Date(now.getTime() - windowMs);
+
+      // Jalur utama: jendela masih hidup dan hitungan di bawah batas.
+      const claimed = await prisma.rateLimit.updateMany({
+        where: { key, count: { lt: maxAttempts }, windowStart: { gt: cutoff } },
+        data: { count: { increment: 1 } },
+      });
+      if (claimed.count > 0) return true;
+
+      const row = await prisma.rateLimit.findUnique({ where: { key } });
+      if (!row) {
+        // Baris belum ada: buat dengan hitungan 1. Kalau request lain
+        // membuatnya duluan (P2002), ulangi putaran untuk ikut antre.
+        try {
+          await prisma.rateLimit.create({
+            data: { key, count: 1, windowStart: now },
+          });
+          return true;
+        } catch {
+          continue;
+        }
+      }
+      if (row.windowStart.getTime() <= cutoff.getTime()) {
+        // Jendela kedaluwarsa: reset bersyarat — hanya satu request
+        // bersamaan yang menang reset, sisanya mengulang putaran dan
+        // antre di jalur utama.
+        const reset = await prisma.rateLimit.updateMany({
+          where: { key, windowStart: { lte: cutoff } },
+          data: { count: 1, windowStart: now },
+        });
+        if (reset.count > 0) return true;
+        continue;
+      }
+      // Jendela hidup. Kalau hitungan masih di bawah batas, klaim
+      // utama tadi kalah balapan (baris baru dibuat/direset request
+      // lain) — ulangi putaran untuk ikut antre. Kalau sudah mencapai
+      // batas, jatah memang habis.
+      if (row.count < maxAttempts) continue;
+      return false;
+    }
+    return false;
+  } catch (error) {
+    console.error("[RATE_LIMIT_CLAIM_ERROR_FAIL_OPEN]", key, error);
+    return true;
+  }
+}
+
 export async function clearRateLimit(key: string): Promise<void> {
   try {
     await prisma.rateLimit.delete({ where: { key } });
