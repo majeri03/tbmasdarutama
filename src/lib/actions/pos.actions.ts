@@ -21,6 +21,7 @@ import {
 import { pointsEarnedForSale } from "@/lib/pure/points";
 import { creditDueDate } from "@/lib/pure/wita-days";
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 
 // Jumlah produk per halaman POS (LOG-605).
 // Sengaja TIDAK di-export: file ini "use server", dan Next.js hanya
@@ -45,6 +46,9 @@ export async function getPOSProducts(search?: string, categoryId?: string, skip 
       };
     }
     requirePermission(session, "ACCESS_POS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("pos");
+    if (pageDenied) return pageDenied;
 
     //Proper typing
     const where: Prisma.ProductWhereInput = {
@@ -146,6 +150,9 @@ export async function getProductByBarcode(barcode: string) {
       };
     }
     requirePermission(session, "ACCESS_POS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("pos");
+    if (pageDenied) return pageDenied;
     const query = barcode.trim();
     const product = await prisma.product.findFirst({
       where: {
@@ -214,6 +221,9 @@ export async function getPOSCustomers(search?: string) {
       };
     }
     requirePermission(session, "ACCESS_POS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("pos");
+    if (pageDenied) return pageDenied;
 
     // pastikan SATU customer
     // Umum selalu ada supaya POS bisa auto-select untuk penjualan cepat.
@@ -273,6 +283,9 @@ export async function createPosTransaction(data: CreateSaleInput) {
     const session = await auth();
     if (!session?.user) return { success: false, error: "Unauthorized" };
     requirePermission(session, "ACCESS_POS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("pos");
+    if (pageDenied) return pageDenied;
 
     const validated = createSaleSchema.parse(data);
 

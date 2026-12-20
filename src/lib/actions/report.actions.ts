@@ -6,6 +6,7 @@ import { auth } from "@/lib/auth";
 import { SaleStatus, DebtStatus, PurchaseStatus } from "@prisma/client";
 import { requirePermission, type AuthSession } from "../utils/role";
 import { resolveReportDateRange, resolvePagination } from "@/lib/pure/report-range";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -140,6 +141,9 @@ export async function getSalesReport(filters: ReportFilters, externalSession?: A
       return { success: false, error: "Unauthorized" };
     }
     requirePermission(session, "VIEW_REPORTS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("reports_settings");
+    if (pageDenied) return pageDenied;
     const { customerId, status } = filters;
     // Round 2 P7 (WEB-PERF-01): tanpa rentang, default 90 hari terakhir
     // (dulu: seluruh tabel). Baris dipaging; ringkasan dihitung dari
@@ -235,6 +239,9 @@ export async function getInventoryReport(filters: ReportFilters, externalSession
       return { success: false, error: "Unauthorized" };
     }
     requirePermission(session, "VIEW_REPORTS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("reports_settings");
+    if (pageDenied) return pageDenied;
     const { categoryId, supplierId } = filters;
     // Round 2 P7 (WEB-PERF-01): baris dipaging (default 50, maks 200).
     // Ringkasan dihitung dari query ringan terpisah (bukan dari baris
@@ -333,6 +340,9 @@ export async function getFinancialReport(filters: DateRangeFilter, externalSessi
       return { success: false, error: "Unauthorized" };
     }
     requirePermission(session, "VIEW_REPORTS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("reports_settings");
+    if (pageDenied) return pageDenied;
 
     let dateFrom = filters.dateFrom;
     let dateTo = filters.dateTo;
@@ -474,6 +484,9 @@ export async function getDebtsReport(filters: ReportFilters, externalSession?: A
       return { success: false, error: "Unauthorized" };
     }
     requirePermission(session, "VIEW_REPORTS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("reports_settings");
+    if (pageDenied) return pageDenied;
     const { customerId, supplierId, status } = filters;
     // PENTEST FIX (M20): paging di-clamp (1-100, default 100) supaya
     // laporan tidak bisa dipakai dump massal.
@@ -583,6 +596,9 @@ export async function getPurchasesReport(filters: ReportFilters, externalSession
       return { success: false, error: "Unauthorized" };
     }
     requirePermission(session, "VIEW_REPORTS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("reports_settings");
+    if (pageDenied) return pageDenied;
     const { supplierId, status } = filters;
     // Round 2 P7 (WEB-PERF-01): default 90 hari terakhir; baris dipaging;
     // ringkasan dari AGREGAT (pola getDebtsReport / getSalesReport).
@@ -682,6 +698,9 @@ export async function getProductListReport(filters: ReportFilters) {
       return { success: false, error: "Unauthorized" };
     }
     requirePermission(session, "VIEW_REPORTS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("reports_settings");
+    if (pageDenied) return pageDenied;
     const { categoryId, supplierId } = filters;
     // Round 2 P7 (WEB-PERF-01): baris dipaging (default 50, maks 200).
     const { page, pageSize, skip, take } = resolvePagination({

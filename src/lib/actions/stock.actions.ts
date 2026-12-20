@@ -19,6 +19,7 @@ import {
 } from "@/lib/pure/stock-adjustment";
 import { auth } from "@/lib/auth";
 import { requireMinimumRole, requirePermission, type AuthSession } from "../utils/role";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 
 export async function getStockMovements(
   filters?: {
@@ -34,6 +35,9 @@ export async function getStockMovements(
 ) {
   const session = await resolveActionSession(externalSession);
   requireMinimumRole(session, "KASIR"); // All roles can view
+  // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+  const pageDenied = await checkPageAccessDenied("stock_opname");
+  if (pageDenied) return pageDenied;
   try {
     const page = filters?.page || 1;
     const limit = filters?.limit || 10;
@@ -131,6 +135,9 @@ export async function getLowStockProducts() {
   const session = await auth();
   try {
     requireMinimumRole(session, "KASIR");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("stock_opname");
+    if (pageDenied) return pageDenied;
     // Item 96 (WS-G, 25 Nov 2026): SATU definisi stok rendah di halaman
     // stocks — currentStock <= minStock. Cabang OR `currentStock = 0` yang
     // lama sudah tercakup di sini (minStock >= 0, jadi 0 <= minStock
@@ -192,6 +199,9 @@ export async function createStockAdjustment(input: StockAdjustmentInput) {
       };
     }
     requirePermission(session, "ADJUST_STOCK");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("stock_opname");
+    if (pageDenied) return pageDenied;
 
     // Validate input
     const validated = stockAdjustmentSchema.parse(input);
@@ -299,6 +309,9 @@ export async function getStockStatistics() {
   const session = await auth();
   try {
     requireMinimumRole(session, "KASIR");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("stock_opname");
+    if (pageDenied) return pageDenied;
     // Total products
     const totalProducts = await prisma.product.count({
       where: {
@@ -408,6 +421,9 @@ export async function getStockByProduct(productId: string) {
   const session = await auth();
   try {
     requireMinimumRole(session, "KASIR");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("stock_opname");
+    if (pageDenied) return pageDenied;
     const product = await prisma.product.findUnique({
       where: { id: productId },
       include: {
