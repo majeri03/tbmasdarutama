@@ -69,3 +69,11 @@ export function witaDateLabel(d: Date): string {
     timeZone: "Asia/Makassar",
   });
 }
+
+/** Rentang [awal, akhir) tahun kalender WITA sebagai instans UTC. */
+export function witaYearRangeUtc(year: number): { start: Date; end: Date } {
+  return {
+    start: new Date(Date.UTC(year, 0, 1) - WITA_OFFSET_MS),
+    end: new Date(Date.UTC(year + 1, 0, 1) - WITA_OFFSET_MS),
+  };
+}

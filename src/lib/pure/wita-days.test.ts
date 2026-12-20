@@ -4,6 +4,7 @@ import {
   witaDayStartUtc,
   witaTomorrowStartUtc,
   creditDueDate,
+  witaYearRangeUtc,
 } from "./wita-days";
 
 describe("wita-days (FIX AUDIT 9 Des 2026, LOG-403)", () => {
@@ -48,5 +49,13 @@ describe("wita-days (FIX AUDIT 9 Des 2026, LOG-403)", () => {
     // Due besok (11 Des) belum jatuh tempo.
     const dueTomorrow = new Date("2026-12-10T16:00:00.000Z");
     expect(dueTomorrow.getTime()).not.toBeLessThan(cutoff.getTime());
+  });
+});
+
+describe("witaYearRangeUtc", () => {
+  it("tahun 2026 WITA = 31 Des 2025 16:00 UTC s.d. 31 Des 2026 16:00 UTC", () => {
+    const { start, end } = witaYearRangeUtc(2026);
+    expect(start.toISOString()).toBe("2025-12-31T16:00:00.000Z");
+    expect(end.toISOString()).toBe("2026-12-31T16:00:00.000Z");
   });
 });

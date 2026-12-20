@@ -9,6 +9,7 @@ import {
   extractTagKeys,
 } from "@/lib/utils/r2-tracking";
 import { extractR2Filename } from "@/lib/utils/storage";
+import { witaYearRangeUtc } from "@/lib/pure/wita-days";
 
 // FIX (22 Nov 2026, R2): hapus massal dulu menciptakan ratusan file yatim
 // sekaligus (deleteMany tanpa sentuh R2). Kumpulkan SEMUA key R2 milik data
@@ -47,8 +48,10 @@ async function verifyCurrentUserPassword(password: string) {
   });
 
   if (!user) throw new Error("User tidak ditemukan.");
-  if (user.role !== "SUPER_ADMIN" && user.role !== "ADMIN") {
-    throw new Error("Akses ditolak. Hanya Admin / Super Admin yang dapat melakukan operasi ini.");
+  // Operasi hapus massal tidak bisa dibatalkan, jadi hanya Super Admin.
+  // Admin operasional tidak boleh menghapus seluruh riwayat toko.
+  if (user.role !== "SUPER_ADMIN") {
+    throw new Error("Akses ditolak. Hanya Super Admin yang dapat melakukan operasi ini.");
   }
 
   const valid = await bcrypt.compare(password, user.password);
@@ -58,10 +61,20 @@ async function verifyCurrentUserPassword(password: string) {
 }
 
 // GET STATISTICS: how much data is currently stored
-export async function getDataStatistics() {
+export async function getDataStatistics(tahun?: number) {
   try {
     const currentUser = await getCurrentUser();
-    if (!currentUser?.id) return { success: false, error: "Unauthorized" };
+    if (!currentUser?.id || currentUser.role !== "SUPER_ADMIN") {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    // Dengan tahun: hitung hanya data yang dibuat pada tahun kalender
+    // WITA itu, supaya pilihan tahun di layar menunjukkan jumlah yang
+    // sebenarnya akan terpengaruh tutup buku.
+    const range = tahun ? witaYearRangeUtc(tahun) : null;
+    const where = range
+      ? { createdAt: { gte: range.start, lt: range.end } }
+      : undefined;
 
     const [
       sales,
@@ -72,13 +85,13 @@ export async function getDataStatistics() {
       stockMovements,
       cashMovements,
     ] = await Promise.all([
-      prisma.sale.count(),
-      prisma.purchase.count(),
-      prisma.deliveryOrder.count(),
-      prisma.customerDebt.count(),
-      prisma.supplierDebt.count(),
-      prisma.stockMovement.count(),
-      prisma.cashMovement.count(),
+      prisma.sale.count({ where }),
+      prisma.purchase.count({ where }),
+      prisma.deliveryOrder.count({ where }),
+      prisma.customerDebt.count({ where }),
+      prisma.supplierDebt.count({ where }),
+      prisma.stockMovement.count({ where }),
+      prisma.cashMovement.count({ where }),
     ]);
 
     return {
@@ -194,6 +207,35 @@ export async function tutupBukuTahunan(
       return {
         success: false,
         error: `Tahun tutup buku tidak valid. Hanya bisa untuk tahun ${currentYear - 1} atau ${currentYear}.`,
+      };
+    }
+
+    // Tahun harus benar-benar berarti: tutup buku menghapus SEMUA data
+    // transaksional dan mereset stok, jadi operasi ini hanya boleh
+    // jalan bila seluruh data transaksional memang berasal dari tahun
+    // terpilih. Bila ada data tahun lain, tolak dan sebutkan jumlahnya
+    // daripada diam-diam menghapus data di luar tahun itu juga.
+    const range = witaYearRangeUtc(tahun);
+    const outsideWhere = {
+      OR: [
+        { createdAt: { lt: range.start } },
+        { createdAt: { gte: range.end } },
+      ],
+    };
+    const outsideCounts = await Promise.all([
+      prisma.sale.count({ where: outsideWhere }),
+      prisma.purchase.count({ where: outsideWhere }),
+      prisma.deliveryOrder.count({ where: outsideWhere }),
+      prisma.customerDebt.count({ where: outsideWhere }),
+      prisma.supplierDebt.count({ where: outsideWhere }),
+      prisma.stockMovement.count({ where: outsideWhere }),
+      prisma.cashMovement.count({ where: outsideWhere }),
+    ]);
+    const outsideTotal = outsideCounts.reduce((sum: number, n: number) => sum + n, 0);
+    if (outsideTotal > 0) {
+      return {
+        success: false,
+        error: `Tutup buku tahun ${tahun} dibatalkan: masih ada ${outsideTotal} data transaksional di luar tahun ${tahun} yang ikut terhapus bila dilanjutkan. Periksa tahun yang dipilih.`,
       };
     }
 

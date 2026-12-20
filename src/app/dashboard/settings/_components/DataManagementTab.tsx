@@ -54,6 +54,7 @@ export default function DataManagementTab() {
   const [resultDetail, setResultDetail] = useState<ResultDetail | null>(null);
   const [resultMessage, setResultMessage] = useState("");
   const [tahunTutupBuku, setTahunTutupBuku] = useState(new Date().getFullYear());
+  const [yearStats, setYearStats] = useState<DataStats | null>(null);
   const { toast, showToast, hideToast } = useToast();
 
   // FIX WS-K (25 Nov 2026, batch 6 item 163): kata kunci ketik ulang
@@ -72,6 +73,21 @@ export default function DataManagementTab() {
   useEffect(() => {
     loadStats();
   }, []);
+
+  // Jumlah data pada tahun terpilih, supaya pilihan tahun menunjukkan
+  // berapa data yang sebenarnya terpengaruh sebelum eksekusi.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await getDataStatistics(tahunTutupBuku);
+      if (!cancelled && res.success && res.data) {
+        setYearStats(res.data as DataStats);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tahunTutupBuku]);
 
   function openModal(type: ModalType) {
     setActiveModal(type);
@@ -265,6 +281,14 @@ export default function DataManagementTab() {
               <option value={new Date().getFullYear()}>{new Date().getFullYear()}</option>
             </select>
           </div>
+          {yearStats && stats && (
+            <p className="text-xs text-stone-400">
+              Data transaksional tahun {tahunTutupBuku}: {yearStats.total} dari total {stats.total}.
+              {yearStats.total < stats.total
+                ? " Tutup buku akan ditolak selama masih ada data di luar tahun ini."
+                : " Seluruh data transaksional berasal dari tahun ini."}
+            </p>
+          )}
 
           <button
             onClick={() => openModal("tutup-buku")}

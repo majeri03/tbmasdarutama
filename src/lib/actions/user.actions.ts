@@ -11,6 +11,7 @@ import {
   PASSWORD_ERROR_MESSAGE,
   validatePassword,
 } from "@/lib/utils/password";
+import { shouldBlockSuperAdminRemoval } from "@/lib/pure/last-super-admin";
 // Helper: Security Check
 async function requireSuperAdmin() {
   const user = await getCurrentUser();
@@ -182,6 +183,29 @@ export async function updateUser(id: string, data: UserFormValues) {
       !current.isActive && data.isActive && !current.emailVerifiedAt;
     const effectiveIsActive = activationBlocked ? false : data.isActive;
 
+    // Pengaman Super Admin terakhir: menurunkan role atau
+    // menonaktifkan satu-satunya Super Admin aktif mengunci sistem.
+    if (current.role === "SUPER_ADMIN" && current.isActive) {
+      const otherActiveSuperAdmins = await prisma.user.count({
+        where: { role: "SUPER_ADMIN", isActive: true, NOT: { id } },
+      });
+      if (
+        shouldBlockSuperAdminRemoval({
+          currentRole: current.role,
+          currentIsActive: current.isActive,
+          nextRole: data.role as Role,
+          nextIsActive: effectiveIsActive,
+          otherActiveSuperAdmins,
+        })
+      ) {
+        return {
+          success: false,
+          error:
+            "Ini Super Admin aktif terakhir. Buat atau aktifkan Super Admin lain dulu sebelum mengubah role atau menonaktifkan akun ini.",
+        };
+      }
+    }
+
     const updateData: Prisma.UserUpdateInput = {
       name: data.name,
       email: data.email,
@@ -266,6 +290,32 @@ export async function deleteUser(id: string) {
     
     if (currentUser.id === id) {
         return { success: false, error: "Anda tidak bisa menghapus akun anda sendiri!" };
+    }
+
+    // Pengaman Super Admin terakhir (lihat updateUser).
+    const target = await prisma.user.findUnique({
+      where: { id },
+      select: { role: true, isActive: true },
+    });
+    if (target?.role === "SUPER_ADMIN" && target.isActive) {
+      const otherActiveSuperAdmins = await prisma.user.count({
+        where: { role: "SUPER_ADMIN", isActive: true, NOT: { id } },
+      });
+      if (
+        shouldBlockSuperAdminRemoval({
+          currentRole: target.role,
+          currentIsActive: target.isActive,
+          nextRole: null,
+          nextIsActive: false,
+          otherActiveSuperAdmins,
+        })
+      ) {
+        return {
+          success: false,
+          error:
+            "Ini Super Admin aktif terakhir dan tidak bisa dihapus. Buat atau aktifkan Super Admin lain dulu.",
+        };
+      }
     }
 
     await prisma.user.delete({ where: { id } });
