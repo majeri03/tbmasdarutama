@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Plus, X, Search, Trash2, ShoppingCart } from "lucide-react";
 import { getCustomers } from "@/lib/actions/customer.actions";
 import { getProducts } from "@/lib/actions/product.actions";
@@ -8,6 +8,7 @@ import { createSale } from "@/lib/actions/sale.actions";
 import { PaymentMethod } from "@prisma/client";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useModalChrome } from "@/components/ui/useModalChrome";
+import { resolveIntentKey, type IdempotencyIntent } from "@/lib/pure/idempotency-intent";
 
 interface SaleFormModalProps {
     onSuccess: () => void;
@@ -57,6 +58,9 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
     const [isOpen, setIsOpen] = useState(false);
     const modalRef = useModalChrome(() => setIsOpen(false), isOpen);
     const [loading, setLoading] = useState(false);
+    // Pengaman klik dobel: guard ref + kunci idempotency per niat.
+    const submittingRef = useRef(false);
+    const intentRef = useRef<IdempotencyIntent | null>(null);
     const [customers, setCustomers] = useState<Customer[]>([]);
     const [products, setProducts] = useState<Product[]>([]);
     const [cart, setCart] = useState<CartItem[]>([]);
@@ -213,9 +217,11 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
             return;
         }
 
+        if (submittingRef.current) return;
+        submittingRef.current = true;
         setLoading(true);
         try {
-            const result = await createSale({
+            const payload = {
                 customerId,
                 items: cart.map((item) => ({
                     productId: item.productId,
@@ -233,9 +239,12 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                 grandTotal: totals.grandTotal,    // FIX: tambahkan grandTotal
                 changeAmount: totals.changeAmount,
                 notes: notes || undefined,
-            });
+            };
+            intentRef.current = resolveIntentKey(intentRef.current, payload);
+            const result = await createSale(payload, null, intentRef.current.key);
 
             if (result.success) {
+                intentRef.current = null;
                 showToast("Penjualan berhasil dibuat");
                 setTimeout(() => {
                     setIsOpen(false);
@@ -247,6 +256,7 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
         } catch {
             setError("Gagal membuat penjualan");
         } finally {
+            submittingRef.current = false;
             setLoading(false);
         }
     };

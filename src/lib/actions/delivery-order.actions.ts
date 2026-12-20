@@ -2,6 +2,7 @@
 
 import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
+import { runIdempotentAction } from "@/lib/action-idempotency";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
@@ -437,7 +438,39 @@ async function generateInvoiceNumber(tx: Prisma.TransactionClient) {
 // Pastikan import PaymentMethod ada di paling atas file
 // import { DeliveryStatus, Prisma, PaymentMethod } from "@prisma/client";
 
-export async function createDeliveryOrder(input: CreateDeliveryOrderInput, externalSession?: AuthSession | null) {
+// Pengaman klik dobel buat surat jalan (terutama DO manual, yang
+// sekaligus membuat invoice otomatis + hutang): kunci idempotency
+// per niat dari klien; kiriman kedua kunci + isi sama di-replay dari
+// snapshot hasil pertama, jadi tidak ada DO/invoice/hutang kembar.
+// DO terikat penjualan tetap dijaga unik saleId seperti sebelumnya.
+// Tanpa kunci, perilaku persis seperti dulu.
+export async function createDeliveryOrder(
+  input: CreateDeliveryOrderInput,
+  externalSession?: AuthSession | null,
+  idempotencyKey?: string | null
+): Promise<Awaited<ReturnType<typeof createDeliveryOrderOnce>>> {
+  const session = await resolveActionSession(externalSession);
+  if (!session?.user) {
+    return { success: false, error: "Unauthorized" };
+  }
+  try {
+    requirePermission(session, "CREATE_DELIVERY_ORDER");
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Gagal membuat surat jalan",
+    };
+  }
+  return runIdempotentAction({
+    key: idempotencyKey,
+    action: "action:delivery-order:create",
+    userId: session.user.id,
+    payload: input,
+    run: () => createDeliveryOrderOnce(input, externalSession),
+  });
+}
+
+async function createDeliveryOrderOnce(input: CreateDeliveryOrderInput, externalSession?: AuthSession | null) {
   try {
     // Sesi dibaca ulang dari header via resolveActionSession —
     // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).

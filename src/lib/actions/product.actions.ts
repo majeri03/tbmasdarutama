@@ -2,6 +2,7 @@
 
 import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
+import { runIdempotentAction } from "@/lib/action-idempotency";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
@@ -113,6 +114,61 @@ async function createProductRecords(
 // opts.skipSideEffects: tunda konfirmasi R2 + revalidate sampai transaksi
 // luar commit (dipakai bulk import).
 export async function createProduct(
+  data: CreateProductInput,
+  opts?: {
+    tx?: Prisma.TransactionClient;
+    skipSideEffects?: boolean;
+    idempotencyKey?: string | null;
+  }
+): Promise<Awaited<ReturnType<typeof createProductOnce>>> {
+  // Pengaman klik dobel buat produk: kunci idempotency per niat dari
+  // klien; kiriman kedua kunci + isi sama di-replay dari snapshot
+  // hasil pertama. Panggilan di dalam transaksi bulk (opts.tx) tidak
+  // ikut — batch bulk didedupe sekali di route-nya. Snapshot
+  // dinolkan buyPrice satuan: harga beli tidak ikut tersimpan.
+  if (!opts?.tx && opts?.idempotencyKey) {
+    const session = await auth();
+    if (!session?.user) {
+      return { success: false, error: "Unauthorized" };
+    }
+    try {
+      requirePermission(session, "CREATE_PRODUCT");
+    } catch {
+      return {
+        success: false,
+        error: "Gagal menambahkan produk. Silakan coba lagi.",
+      };
+    }
+    return runIdempotentAction({
+      key: opts.idempotencyKey,
+      action: "action:product:create",
+      userId: session.user.id,
+      payload: data,
+      run: () => createProductOnce(data, opts),
+      sanitizeSnapshot: (result) => {
+        const snapshotData = (
+          result as {
+            data?: { productUnits?: Array<Record<string, unknown>> };
+          }
+        ).data;
+        if (!snapshotData?.productUnits) return result;
+        return {
+          ...result,
+          data: {
+            ...snapshotData,
+            productUnits: snapshotData.productUnits.map((pu) => ({
+              ...pu,
+              buyPrice: 0,
+            })),
+          },
+        };
+      },
+    });
+  }
+  return createProductOnce(data, opts);
+}
+
+async function createProductOnce(
   data: CreateProductInput,
   opts?: { tx?: Prisma.TransactionClient; skipSideEffects?: boolean }
 ) {
