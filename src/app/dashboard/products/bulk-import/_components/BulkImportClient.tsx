@@ -68,6 +68,48 @@ interface Props {
   units: Unit[];
 }
 
+// Tipe minimal Web Speech API (SpeechRecognition belum ada di lib DOM
+// TypeScript) — hanya bagian yang dipakai voice input di bawah.
+interface SpeechRecognitionResultLike {
+  [index: number]: { transcript: string };
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  _lastTranscript?: string;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+interface WindowWithSpeechRecognition extends Window {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+}
+
+interface BulkSaveResult {
+  success: boolean;
+  name?: string;
+  code?: string;
+  error?: string;
+}
+
 interface VoiceSession {
   rowId: string;
   field: string;
@@ -144,12 +186,12 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
   const [pageError, setPageError] = useState("");
   const [quickAdd, setQuickAdd] = useState<{ kind: "category" | "unit"; name: string } | null>(null);
   const [quickAddSaving, setQuickAddSaving] = useState(false);
-  const [saveResults, setSaveResults] = useState<any[] | null>(null);
+  const [saveResults, setSaveResults] = useState<BulkSaveResult[] | null>(null);
   
   const [localCategories, setLocalCategories] = useState(categories);
   const [localUnits, setLocalUnits] = useState(units);
   
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const imageInputRefs = useRef<{ [key: string]: HTMLInputElement | null }>({});
 
   const handleQuickAddCategory = () => {
@@ -250,7 +292,8 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
   };
 
   const startVoice = useCallback((rowId: string, field: string, isSequential: boolean = false) => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const speechWindow = window as WindowWithSpeechRecognition;
+    const SpeechRecognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       setPageError("Browser Anda tidak mendukung Voice Input. Gunakan Chrome atau Edge.");
       return;
@@ -270,8 +313,8 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
 
-    recognition.onresult = (e: any) => {
-      const t = Array.from(e.results).map((r: any) => r[0].transcript).join("");
+    recognition.onresult = (e) => {
+      const t = Array.from(e.results).map((r) => r[0].transcript).join("");
       if (recognitionRef.current) recognitionRef.current._lastTranscript = t;
     };
 
@@ -319,7 +362,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
       }
     };
 
-    recognition.onerror = (e: any) => {
+    recognition.onerror = (e) => {
       console.warn("Speech Recognition Error:", e.error);
       if (e.error === "not-allowed" || e.error === "aborted") {
          setVoiceSession(null);
@@ -354,7 +397,11 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
   const labelFor = (field: string) =>
     fieldSequence.find((f) => f.key === field)?.label || "";
 
-  const updateRow = (id: string, field: keyof BulkProductRow, value: any) => {
+  const updateRow = <K extends keyof BulkProductRow>(
+    id: string,
+    field: K,
+    value: BulkProductRow[K]
+  ) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
   };
 

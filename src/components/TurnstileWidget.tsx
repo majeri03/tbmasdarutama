@@ -42,7 +42,11 @@ export default function TurnstileWidget({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
-  onTokenRef.current = onToken;
+  // Ref diperbarui setelah render selesai (bukan saat render), supaya
+  // callback Turnstile selalu memanggil onToken versi terbaru.
+  useEffect(() => {
+    onTokenRef.current = onToken;
+  });
   const [siteKey, setSiteKey] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const [loadError, setLoadError] = useState(false);

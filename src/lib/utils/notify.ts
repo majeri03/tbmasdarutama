@@ -26,7 +26,7 @@ import { Role, NotificationType } from "@prisma/client";
 let _messaging: import("firebase-admin/messaging").Messaging | null = null;
 let _firebaseReady = false;
 
-function getMessaging() {
+async function getMessaging() {
   if (_messaging) return _messaging;
 
   try {
@@ -40,7 +40,7 @@ function getMessaging() {
     serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
 
     // Lazy import to avoid issues in non-server contexts
-    const admin = require("firebase-admin") as typeof import("firebase-admin");
+    const { default: admin } = await import("firebase-admin");
     if (!admin.apps.length) {
       admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
     }
@@ -97,7 +97,7 @@ export async function notify(opts: NotifyOptions): Promise<void> {
         body: body.trim(),
         type: notifType,
         screen: screen || null,
-        params: params ? (params as any) : undefined,
+        params: params ?? undefined,
         role: role ? (role as Role) : null,
         userId: userId || null,
       },
@@ -130,7 +130,7 @@ export async function notify(opts: NotifyOptions): Promise<void> {
 
     if (deviceTokens.length === 0) return;
 
-    const messaging = getMessaging();
+    const messaging = await getMessaging();
     const staleTokens: string[] = [];
     const channelId = getChannelId(type);
 
@@ -166,8 +166,11 @@ export async function notify(opts: NotifyOptions): Promise<void> {
               }
               console.warn(`[PushNotif:Expo] Error untuk token ${token.slice(0, 25)}...: ${data?.data?.message}`);
             }
-          } catch (e: any) {
-            console.warn("[PushNotif:Expo] Gagal panggil Expo Push:", e?.message);
+          } catch (e) {
+            console.warn(
+              "[PushNotif:Expo] Gagal panggil Expo Push:",
+              e instanceof Error ? e.message : e
+            );
           }
         } else if (messaging && _firebaseReady) {
           // Kirim via Firebase Admin SDK HTTP v1
@@ -189,8 +192,9 @@ export async function notify(opts: NotifyOptions): Promise<void> {
                 },
               },
             });
-          } catch (e: any) {
-            const code = e?.errorInfo?.code ?? e?.code ?? "";
+          } catch (e) {
+            const err = e as { errorInfo?: { code?: string }; code?: string } | null;
+            const code = err?.errorInfo?.code ?? err?.code ?? "";
             if (
               code.includes("registration-token-not-registered") ||
               code.includes("invalid-argument") ||

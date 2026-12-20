@@ -60,7 +60,18 @@ export function calculatePercentage(value: number, total: number): number {
  * Generate random string
  */
 export function generateRandomString(length: number = 8): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  // Alfabet lengkap 62 karakter, dibangun dari rentang kode karakter:
+  // A-Z (65-90), a-z (97-122), 0-9 (48-57) — urutan sama seperti alfabet biasa.
+  let chars = "";
+  for (const [start, end] of [
+    [65, 90],
+    [97, 122],
+    [48, 57],
+  ] as const) {
+    for (let code = start; code <= end; code++) {
+      chars += String.fromCharCode(code);
+    }
+  }
   let result = "";
   for (let i = 0; i < length; i++) {
     result += chars.charAt(Math.floor(Math.random() * chars.length));

@@ -39,7 +39,7 @@ export default async function StoragePage({ searchParams }: StoragePageProps) {
     listR2Files({ status: status || undefined, folder: folder || undefined, search: search || undefined, page, limit: 30 }),
   ]);
 
-  if (!overviewResult.success) {
+  if (!overviewResult.success || !overviewResult.data) {
     return (
       <div className="p-6">
         <div className="glass-card p-8 text-center">

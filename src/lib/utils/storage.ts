@@ -69,8 +69,11 @@ export async function deleteFromR2(filenameOrUrl: string | null | undefined): Pr
       console.warn(`[R2_DELETE_WARN] Status ${res.status} saat menghapus ${filename} dari Cloudflare R2.`);
       return false;
     }
-  } catch (err: any) {
-    console.warn(`[R2_DELETE_ERROR] Gagal menghapus ${filename} dari Cloudflare R2:`, err?.message);
+  } catch (err) {
+    console.warn(
+      `[R2_DELETE_ERROR] Gagal menghapus ${filename} dari Cloudflare R2:`,
+      err instanceof Error ? err.message : err
+    );
     return false;
   }
 }

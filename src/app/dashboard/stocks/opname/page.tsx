@@ -65,23 +65,30 @@ export default function StockOpnamePage() {
   const [showScanner, setShowScanner] = useState(false);
   const [recent, setRecent] = useState<RecentMovement[]>([]);
 
-  const loadRecent = useCallback(async () => {
+  // Mengembalikan daftar riwayat (null kalau gagal) — pemanggil yang
+  // menyimpan ke state, supaya effect di bawah tidak setState sinkron.
+  const loadRecent = useCallback(async (): Promise<RecentMovement[] | null> => {
     try {
       const res = await getStockMovements({ page: 1, limit: 20 });
       if (res.success && res.data) {
-        setRecent(
-          (res.data as unknown as RecentMovement[]).filter((m) =>
-            (m.notes || "").includes("Stock Opname")
-          )
+        return (res.data as unknown as RecentMovement[]).filter((m) =>
+          (m.notes || "").includes("Stock Opname")
         );
       }
     } catch {
       // riwayat opsional — gagal memuat tidak menghalangi opname
     }
+    return null;
   }, []);
 
   useEffect(() => {
-    loadRecent();
+    let cancelled = false;
+    loadRecent().then((data) => {
+      if (!cancelled && data) setRecent(data);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadRecent]);
 
   const searchProducts = useCallback(async (query: string) => {
@@ -184,7 +191,9 @@ export default function StockOpnamePage() {
         })
       );
       setRows(refreshed);
-      loadRecent();
+      loadRecent().then((data) => {
+        if (data) setRecent(data);
+      });
     }
     setResult(
       `Tersimpan: ${ok.length} produk.${failed.length > 0 ? ` Gagal: ${failed.join("; ")}` : ""}`

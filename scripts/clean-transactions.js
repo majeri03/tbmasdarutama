@@ -1,16 +1,16 @@
-const { PrismaClient } = require('@prisma/client');
-const bcrypt = require('bcryptjs');
-const readline = require('readline');
-
-const prisma = new PrismaClient();
-const rl = readline.createInterface({
-  input: process.stdin,
-  output: process.stdout
-});
-
-const question = (query) => new Promise((resolve) => rl.question(query, resolve));
-
 async function main() {
+  const { PrismaClient } = await import('@prisma/client');
+  const bcrypt = (await import('bcryptjs')).default;
+  const readline = (await import('readline')).default;
+
+  const prisma = new PrismaClient();
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout
+  });
+
+  const question = (query) => new Promise((resolve) => rl.question(query, resolve));
+
   console.log('====================================================');
   console.log('   MEMBERSIHKAN DATA TRANSAKSI SIMULASI (TUTUP BUKU)');
   console.log('====================================================');

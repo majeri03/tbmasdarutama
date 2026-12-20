@@ -166,8 +166,18 @@ export async function listR2Files(params?: {
     await requireStorageViewer();
     const page = Math.max(1, params?.page ?? 1);
     const limit = Math.min(100, Math.max(1, params?.limit ?? 30));
-    const where: any = {};
-    if (params?.status) where.status = params.status;
+    // Filter daftar file; status adalah nilai enum R2FileStatus di skema.
+    const where: {
+      status?: "PENDING" | "ACTIVE" | "ORPHANED" | "DELETED" | "DELETE_FAILED";
+      folder?: string;
+      OR?: Array<
+        | { r2Key: { contains: string; mode: "insensitive" } }
+        | { ownerId: { contains: string; mode: "insensitive" } }
+      >;
+    } = {};
+    if (params?.status) {
+      where.status = params.status as typeof where.status;
+    }
     if (params?.folder) where.folder = params.folder;
     if (params?.search) {
       where.OR = [

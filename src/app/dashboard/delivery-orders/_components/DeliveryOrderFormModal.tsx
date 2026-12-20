@@ -27,6 +27,8 @@ interface SaleOption {
   invoiceNumber: string;
   customerId: string | null;
   saleDate: Date;
+  status: string;
+  grandTotal: number;
   customer: {
     code: string;
     name: string;
@@ -312,12 +314,12 @@ export function DeliveryOrderFormModal({
         const result = await getSales({ search: value.trim(), limit: 10, sortOrder: "desc" });
         if (result.success && result.data) {
           // Filter yang sama seperti dulu: buang batal/return & yang sudah punya DO aktif
-          const availableSales = (result.data as any[]).filter((s) => {
+          const availableSales = result.data.filter((s: SaleOption) => {
             if (s.status === "CANCELLED" || s.status === "RETURN") return false;
             if (s.deliveryOrder && s.deliveryOrder.status !== "CANCELLED") return false;
             return true;
           });
-          setSalesList(availableSales as SaleOption[]);
+          setSalesList(availableSales);
         }
       } catch (error) {
         console.error("Search sale error:", error);
@@ -444,7 +446,7 @@ export function DeliveryOrderFormModal({
       });
 
       if (result.success) {
-        const autoInv = (result.data as any)?.autoInvoiceNumber as string | undefined;
+        const autoInv = result.data?.autoInvoiceNumber ?? undefined;
         showToast(
           autoInv
             ? `${result.message || "Surat jalan berhasil dibuat"} Invoice otomatis: ${autoInv} (jatuh tempo 30 hari).`
@@ -553,8 +555,8 @@ export function DeliveryOrderFormModal({
                           {sale.customer?.name || "Pelanggan"}
                           <span className="block text-xs text-stone-400">
                             {new Date(sale.saleDate).toLocaleDateString("id-ID")} • Rp{" "}
-                            {Number((sale as any).grandTotal || 0).toLocaleString("id-ID")} •{" "}
-                            {(sale as any).status}
+                            {Number(sale.grandTotal || 0).toLocaleString("id-ID")} •{" "}
+                            {sale.status}
                           </span>
                         </button>
                       ))
@@ -592,7 +594,7 @@ export function DeliveryOrderFormModal({
               </select>
               {selectedSaleId && (
                 <p className="text-xs text-red-300 mt-1">
-                  Pelanggan terkunci dari invoice yang dipilih. Pilih "Reset / Buat DO Manual" untuk mengganti.
+                  Pelanggan terkunci dari invoice yang dipilih. Pilih &quot;Reset / Buat DO Manual&quot; untuk mengganti.
                 </p>
               )}
             </div>

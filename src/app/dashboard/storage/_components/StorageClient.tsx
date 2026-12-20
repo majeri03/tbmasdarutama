@@ -53,9 +53,48 @@ const STATUS_STYLE: Record<string, string> = {
   DELETE_FAILED: "bg-orange-500/15 text-orange-300",
 };
 
+// Bentuk data dari getStorageOverview / listR2Files (storage.actions).
+interface StorageOverview {
+  quotaBytes: number;
+  usedBytes: number;
+  usedPercent: number;
+  activeCount: number;
+  byFolder: Array<{ folder: string; count: number; sizeBytes: number }>;
+  orphans: { count: number; sizeBytes: number };
+  pending: { count: number; sizeBytes: number };
+  deleteFailed: { count: number; sizeBytes: number };
+  legacyCounts: {
+    productImages: number;
+    deliveryPhotos: number;
+    heroImages: number;
+    deliveryOrdersWithProof: number;
+  };
+}
+
+interface StorageFileRow {
+  id: string;
+  r2Key: string;
+  url: string;
+  sizeBytes: number;
+  mimeType: string;
+  folder: string;
+  ownerType: string;
+  ownerId: string | null;
+  status: string;
+  createdAt: string | Date;
+}
+
+interface ReconcileResult {
+  totalInR2: number;
+  totalInDb: number;
+  matched: number;
+  inR2NotInDb: string[];
+  inDbNotInR2: string[];
+}
+
 interface Props {
-  overview: any;
-  files: any[];
+  overview: StorageOverview;
+  files: StorageFileRow[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
   filters: { status: string; folder: string; search: string };
 }
@@ -65,7 +104,7 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [reconcileText, setReconcileText] = useState("");
-  const [reconcileResult, setReconcileResult] = useState<any>(null);
+  const [reconcileResult, setReconcileResult] = useState<ReconcileResult | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const modalRef = useModalChrome(() => setConfirmDeleteKey(null), confirmDeleteKey !== null);
   const [searchText, setSearchText] = useState(filters.search);
@@ -123,9 +162,9 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
       const allKeys: string[] = [];
       let page = 1;
       for (;;) {
-        const res: any = await listR2Files({ status: "ORPHANED", page, limit: 100 });
-        if (!res.success) break;
-        allKeys.push(...res.data.map((r: any) => r.r2Key));
+        const res = await listR2Files({ status: "ORPHANED", page, limit: 100 });
+        if (!res.success || !res.data || !res.pagination) break;
+        allKeys.push(...res.data.map((r: StorageFileRow) => r.r2Key));
         if (page >= res.pagination.totalPages) break;
         page++;
       }
@@ -290,7 +329,7 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
           </p>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            {overview.byFolder.map((f: any) => (
+            {overview.byFolder.map((f) => (
               <button
                 key={f.folder}
                 onClick={() => applyFilters({ folder: f.folder, page: 1 })}
@@ -416,7 +455,7 @@ export function StorageClient({ overview, files, pagination, filters }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {files.map((f: any) => (
+                {files.map((f) => (
                   <tr key={f.id} className="border-b last:border-0 align-top">
                     <td className="py-2 pr-2">
                       <div className="flex items-center gap-2">

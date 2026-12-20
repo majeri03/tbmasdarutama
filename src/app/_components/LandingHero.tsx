@@ -39,9 +39,13 @@ export default function LandingHero({ landing }: Props) {
 
   // Kalau jumlah slide berubah (mis. ada gambar yang gagal dimuat),
   // kembalikan indeks ke slide pertama agar tidak menunjuk slide kosong.
-  useEffect(() => {
+  // Disesuaikan saat render (pola resmi React untuk state yang bergantung
+  // pada nilai turunan), bukan lewat effect.
+  const [prevVisibleCount, setPrevVisibleCount] = useState(visibleImages.length);
+  if (visibleImages.length !== prevVisibleCount) {
+    setPrevVisibleCount(visibleImages.length);
     setCurrentIndex(0);
-  }, [visibleImages.length]);
+  }
 
   const handleImageError = (id: string) => {
     setFailedIds((prev) => {

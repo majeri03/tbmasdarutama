@@ -21,10 +21,14 @@ export default function LandingNavbar({ store }: Props) {
   const [logoBroken, setLogoBroken] = useState(false);
 
   // Kalau logoUrl berubah (mis. user selesai upload ulang logo asli),
-  // beri kesempatan lagi untuk menampilkan logo.
-  useEffect(() => {
+  // beri kesempatan lagi untuk menampilkan logo. Disesuaikan saat render
+  // (pola resmi React), bukan lewat effect.
+  const logoUrl = store?.logoUrl;
+  const [prevLogoUrl, setPrevLogoUrl] = useState(logoUrl);
+  if (logoUrl !== prevLogoUrl) {
+    setPrevLogoUrl(logoUrl);
     setLogoBroken(false);
-  }, [store?.logoUrl]);
+  }
 
   useEffect(() => {
     const handleScroll = () => {

@@ -302,7 +302,6 @@ export async function POST(request: NextRequest) {
     if (!saleId)
       return botErr("Penjualan (saleId) wajib diisi.", 400);
 
-    let deliveryDate: Date;
     if (
       body.deliveryDate === undefined ||
       body.deliveryDate === null ||
@@ -310,7 +309,7 @@ export async function POST(request: NextRequest) {
     ) {
       return botErr("Tanggal pengiriman wajib diisi.", 400);
     }
-    deliveryDate = new Date(String(body.deliveryDate));
+    const deliveryDate = new Date(String(body.deliveryDate));
     if (Number.isNaN(deliveryDate.getTime()))
       return botErr("Tanggal pengiriman tidak valid.", 400);
 
