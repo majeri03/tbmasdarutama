@@ -1,3 +1,5 @@
+import { auth } from "@/lib/auth";
+import { hasPermission } from "@/lib/utils/role";
 import { CustomerDebtClient } from "./_components/CustomerDebtClient";
 
 export const metadata = {
@@ -5,7 +7,12 @@ export const metadata = {
   description: "Kelola piutang customer",
 };
 
-export default function CustomerDebtsPage() {
+export default async function CustomerDebtsPage() {
+  // Tombol hapus piutang hanya untuk ADMIN+ — KASIR tetap boleh
+  // membaca piutang dan mencatat pembayaran. Boolean ini hanya
+  // mengatur tampilan; gerbang server di deleteCustomerDebt yang
+  // menentukan.
+  const session = await auth();
   return (
     <div className="p-6">
       <div className="mb-6">
@@ -15,7 +22,9 @@ export default function CustomerDebtsPage() {
         </p>
       </div>
 
-      <CustomerDebtClient />
+      <CustomerDebtClient
+        canDeleteCustomerDebt={hasPermission(session, "DELETE_CUSTOMER_DEBT")}
+      />
     </div>
   );
 }

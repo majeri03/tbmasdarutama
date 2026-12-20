@@ -23,6 +23,9 @@ describe("izin KASIR (gerbang stok/DO, 12 Des 2026)", () => {
     "DELETE_DELIVERY_ORDER",
     "DELETE_STOCK_MOVEMENT",
     "EDIT_SALE",
+    "DELETE_CUSTOMER_DEBT",
+    "DELETE_SUPPLIER_DEBT",
+    "DELETE_DELIVERY_PHOTO",
   ] as Permission[])("KASIR tidak punya %s", (permission) => {
     expect(hasPermission(kasir, permission)).toBe(false);
   });
@@ -37,6 +40,8 @@ describe("izin KASIR (gerbang stok/DO, 12 Des 2026)", () => {
     "VIEW_DELIVERY_ORDERS",
     "VIEW_CUSTOMER_DEBTS",
     "VIEW_STOCK",
+    // KASIR tetap mencatat pembayaran cicilan piutang.
+    "MANAGE_CUSTOMER_DEBTS",
   ] as Permission[])("KASIR tetap punya %s", (permission) => {
     expect(hasPermission(kasir, permission)).toBe(true);
   });
@@ -48,6 +53,9 @@ describe("izin KASIR (gerbang stok/DO, 12 Des 2026)", () => {
     expect(hasPermission(admin, "EDIT_DELIVERY_ORDER")).toBe(true);
     expect(hasPermission(admin, "DELETE_DELIVERY_ORDER")).toBe(false);
     expect(hasPermission(admin, "DELETE_STOCK_MOVEMENT")).toBe(false);
+    expect(hasPermission(admin, "DELETE_CUSTOMER_DEBT")).toBe(true);
+    expect(hasPermission(admin, "DELETE_SUPPLIER_DEBT")).toBe(true);
+    expect(hasPermission(admin, "DELETE_DELIVERY_PHOTO")).toBe(true);
   });
 
   it("SUPER_ADMIN punya semua izin gerbang di atas", () => {
@@ -59,6 +67,9 @@ describe("izin KASIR (gerbang stok/DO, 12 Des 2026)", () => {
       "DELETE_DELIVERY_ORDER",
       "DELETE_STOCK_MOVEMENT",
       "EDIT_SALE",
+      "DELETE_CUSTOMER_DEBT",
+      "DELETE_SUPPLIER_DEBT",
+      "DELETE_DELIVERY_PHOTO",
     ] as Permission[]) {
       expect(hasPermission(superAdmin, permission)).toBe(true);
     }
