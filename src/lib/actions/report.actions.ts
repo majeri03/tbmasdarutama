@@ -3,12 +3,13 @@
 import { resolveActionSession } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-import { DebtStatus, PurchaseStatus } from "@prisma/client";
+import { DebtStatus, PurchaseStatus, type Prisma } from "@prisma/client";
 import { requirePermission, type AuthSession } from "../utils/role";
 import { resolveReportDateRange, resolvePagination } from "@/lib/pure/report-range";
 import {
   OMZET_SALE_STATUSES,
   isSaleStatusName,
+  type SaleStatusName,
 } from "@/lib/pure/report-dashboard-definitions";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -145,7 +146,12 @@ export async function getSalesReport(filters: ReportFilters, externalSession?: A
     }
     requirePermission(session, "VIEW_REPORTS");
     const { customerId, status } = filters;
-    if (status && !isSaleStatusName(status)) {
+    // Ditampung ke variabel bertipe SaleStatusName: narrowing guard
+    // majemuk di bawah tidak dipertahankan TypeScript sampai query,
+    // sehingga status terbaca string dan ditolak Prisma.
+    const saleStatus: SaleStatusName | undefined =
+      status && isSaleStatusName(status) ? status : undefined;
+    if (status && !saleStatus) {
       return { success: false, error: "Status penjualan tidak valid" };
     }
     // Round 2 P7 (WEB-PERF-01): tanpa rentang, default 90 hari terakhir
@@ -160,7 +166,9 @@ export async function getSalesReport(filters: ReportFilters, externalSession?: A
       page: filters.page,
       pageSize: filters.limit,
     });
-    const saleWhere = {
+    // Anotasi SaleWhereInput supaya isi AND langsung dicek terhadap
+    // tipe query Prisma di titik ini, bukan di empat query pemakai.
+    const saleWhere: Prisma.SaleWhereInput = {
       AND: [
         { saleDate: { gte: startOfWitaDay(range.dateFrom) } },
         { saleDate: { lte: endOfWitaDay(range.dateTo) } },
@@ -171,8 +179,8 @@ export async function getSalesReport(filters: ReportFilters, externalSession?: A
         // omzet. Lihat pure/report-dashboard-definitions.ts. Filter
         // status eksplisit (mis. untuk melihat yang PENDING) tetap
         // dihormati; ringkasan lalu mengikuti status yang diminta itu.
-        status
-          ? { status }
+        saleStatus
+          ? { status: saleStatus }
           : { status: { in: OMZET_SALE_STATUSES } },
       ],
     };
