@@ -16,7 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { Toast } from "@/components/ui/toast";
 import { useModalChrome } from "@/components/ui/useModalChrome";
 
-// PKG-H (23 Nov 2026, email pengingat utang): tab "Notifikasi Utang" di
+// tab "Notifikasi Utang" di
 // Pengaturan — KHUSUS SUPER_ADMIN (server juga menolak role lain di
 // debt-notification.actions + updateStoreSetting/MANAGE_STORE_SETTINGS).
 // Isinya: daftar email penerima ringkasan utang + jadwal pengingat

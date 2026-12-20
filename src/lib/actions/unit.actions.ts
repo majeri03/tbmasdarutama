@@ -14,7 +14,7 @@ import { auth } from "@/lib/auth";
 // "1 Zak" di invoice. Normalisasi di sini menutup pintu masuknya:
 // semua jalur tulis satuan (UI Satuan, quick-add di import massal)
 // lewat createUnit/updateUnit. Baris "Zak" yang SUDAH ADA di database
-// TIDAK diperbaiki oleh kode ini — lihat NOTES.md (perlu UPDATE data).
+// TIDAK diperbaiki oleh kode ini (perlu UPDATE data).
 const UNIT_NAME_ALIASES: Record<string, string> = {
   ZAK: "SAK",
 };

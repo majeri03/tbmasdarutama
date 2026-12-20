@@ -9,7 +9,7 @@ import type { Session } from "next-auth";
 
 const getAllowedOrigins = () => {
   const origins = [
-    // PKG-J (23 Nov 2026, migrasi domain): domain lama masih diterima
+    // domain lama masih diterima
     // selama masa transisi. Hapus baris masdarutama.tech setelah domain
     // lama mati/expired — domain baru sudah cukup.
     "https://masdarutama.tech",
@@ -41,7 +41,7 @@ const getAllowedOrigins = () => {
 // host masdarutama.tech atau tbmasdarutama.vercel.app (atau subdomainnya).
 // Di development, http://localhost juga diterima. Nilai lain diabaikan
 // diam-diam (fail-closed).
-// PKG-J (23 Nov 2026, migrasi domain): domain lama (masdarutama.tech,
+// domain lama (masdarutama.tech,
 // gratisan, mau expired) masih diterima selama masa transisi supaya
 // deploy lama + baru sama-sama jalan. Setelah domain lama mati, hapus
 // cabang masdarutama.tech di bawah — domain baru sudah cukup.

@@ -39,8 +39,9 @@ function secretsEqual(a: string, b: string): boolean {
  *
  * Cara pakai (pilih satu):
  * 1. Cron Vercel (vercel.json, tiap hari 00:00 UTC = 08:00 WITA):
- *    Vercel mengirim header `Authorization: Bearer <CRON_SECRET>`
- *    (CRON_SECRET dibuat otomatis oleh Vercel saat cron terpasang).
+ *    Vercel mengirim header `Authorization: Bearer <CRON_SECRET>`.
+ *    CRON_SECRET harus dibuat manual di dashboard Vercel; tanpa itu
+ *    cron ditolak 401.
  * 2. Cron eksternal (mis. cron-job.org, tiap hari 08:00 WITA):
  *    GET https://tbmasdarutama.vercel.app/api/notifications/check-overdue
  *    dengan header `x-cron-secret: <NOTIFICATION_CRON_SECRET>`
@@ -51,7 +52,7 @@ function secretsEqual(a: string, b: string): boolean {
  * 3. Login sebagai ADMIN / SUPER_ADMIN lalu buka URL yang sama tanpa header
  *    (dipakai untuk tes manual).
  *
- * PKG-H (23 Nov 2026): setelah push, endpoint ini juga mengirim email
+ * setelah push, endpoint ini juga mengirim email
  * ringkasan utang jatuh tempo (piutang pelanggan + utang supplier) ke
  * penerima yang diatur SUPER_ADMIN — lihat
  * NotificationService.sendDebtDueEmails(). Satu email per hari, hanya
@@ -67,11 +68,10 @@ async function handler(request: NextRequest) {
       !!cronSecret &&
       secretsEqual(request.headers.get("x-cron-secret") ?? "", cronSecret);
 
-    // PKG-H (23 Nov 2026, cron Vercel): Vercel Cron TIDAK BISA mengirim
-    // header kustom — ia mengirim `Authorization: Bearer <CRON_SECRET>`,
-    // dan CRON_SECRET dibuat otomatis oleh Vercel saat cron terpasang
-    // (vercel.json). Terima itu sebagai cara kedua, dengan perbandingan
-    // yang sama amannya. Secret TIDAK PERNAH lewat query string.
+    // Vercel Cron tidak bisa mengirim header kustom — ia mengirim
+    // `Authorization: Bearer <CRON_SECRET>`. Terima itu sebagai cara
+    // kedua, dengan perbandingan yang sama amannya. Secret tidak pernah
+    // lewat query string.
     const vercelCronSecret = process.env.CRON_SECRET;
     const authHeader = request.headers.get("authorization") ?? "";
     const vercelCronOk =
@@ -113,7 +113,7 @@ async function handler(request: NextRequest) {
     try {
       // QA FIX (M-18, Nov 2026): sebelum mengirim notifikasi, balik dulu status
       // hutang yang sudah lewat jatuh tempo jadi OVERDUE (pelanggan + supplier).
-      // PKG-H: force=true — route sudah mengautentikasi pemanggilnya (cron
+      // force=true — route sudah mengautentikasi pemanggilnya (cron
       // secret / ADMIN+), sementara updateAllOverdueDebts tanpa force akan
       // mengembalikan `skipped` karena cron tidak membawa sesi web.
       const overdue = await updateAllOverdueDebts({ force: true });
@@ -133,7 +133,7 @@ async function handler(request: NextRequest) {
       stepErrors.push(`cek push gagal: ${e instanceof Error ? e.message : "tidak diketahui"}`);
     }
 
-    // PKG-H: email ringkasan utang jatuh tempo (piutang + utang supplier)
+    // email ringkasan utang jatuh tempo (piutang + utang supplier)
     // ke penerima yang diatur SUPER_ADMIN. Dedup harian di dalam fungsi.
     let email: Awaited<ReturnType<typeof NotificationService.sendDebtDueEmails>> | null = null;
     try {

@@ -12,7 +12,7 @@ import {
 } from "@/lib/actions/salesman.actions";
 import { hasMinimumRole } from "@/lib/utils/role";
 
-// PKG-A (23 Nov 2026, perbaikan 7 item #5): API salesman.
+// API salesman.
 // GET: KASIR+ (kasir butuh daftarnya di POS; ?activeOnly=true hanya yang aktif).
 // POST: SUPER_ADMIN saja (kelola salesman dari tab Sales di Pengaturan).
 

@@ -11,7 +11,7 @@ import {
   fetchWorkerWithTimeout,
 } from "@/lib/utils/storage";
 
-// ✅ Only need Worker URL
+// Only need Worker URL
 const WORKER_URL = process.env.CLOUDFLARE_WORKER_URL;
 
 // FIX (22 Nov 2026, pentest M15): folder R2 hanya dari allowlist ini.
@@ -204,7 +204,7 @@ export async function POST(request: NextRequest) {
       console.warn("[UPLOAD_UNTRACKED] File terunggah tapi tidak tercatat di R2File:", filename);
     }
 
-    // ✅ Worker returns full URL with /files/ endpoint
+    // Worker returns full URL with /files/ endpoint
     return NextResponse.json({
       success: true,
       url: result.url, // https://worker.dev/files/folder/xxx.jpg

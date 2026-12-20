@@ -320,7 +320,7 @@ export async function getCustomerDebtById(id: string, externalSession?: AuthSess
 // tetap dipertahankan; hanya jamnya yang dikoreksi. Kalau paymentDate
 // sudah membawa jam (mis. dari datetime-local di masa depan), dipakai
 // apa adanya. Modal bayar sendiri (PaymentModal.tsx) bukan file
-// workstream ini, jadi inputnya tetap type="date" — lihat NOTES.md.
+// workstream ini, jadi inputnya tetap type="date".
 const WITA_OFFSET_MS = 8 * 60 * 60 * 1000;
 function resolvePaymentDate(input: Date): Date {
   const d = new Date(input);
@@ -604,7 +604,7 @@ export async function updateOverdueDebts() {
 // endpoint yang memanggilnya. Sebelumnya status OVERDUE hanya berubah saat
 // admin membuka halaman daftar hutang — tidak pernah ada pemicu berkala.
 //
-// PKG-H (23 Nov 2026): `force: true` — route cron memanggil fungsi ini
+// `force: true` — route cron memanggil fungsi ini
 // TANPA sesi web (cron secret, bukan cookie), jadi cek `auth()` di bawah
 // selalu gagal dan fungsi ini diam-diam mengembalikan `skipped: true`:
 // status OVERDUE tidak pernah dibalik oleh cron. Route sudah

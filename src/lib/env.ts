@@ -7,8 +7,9 @@ const envSchema = z.object({
   // FIX (22 Nov 2026): secret cron untuk endpoint /api/notifications/
   // check-overdue — sebelumnya tidak divalidasi di schema sama sekali.
   NOTIFICATION_CRON_SECRET: z.string().min(8, "NOTIFICATION_CRON_SECRET minimal harus 8 karakter").optional(),
-  // PKG-H (23 Nov 2026, cron Vercel): CRON_SECRET dibuat OTOMATIS oleh
-  // Vercel saat cron terpasang (vercel.json) — tidak perlu diisi manual.
+  // Secret untuk Vercel Cron. Harus dibuat manual di dashboard Vercel
+  // (Settings -> Environment Variables); Vercel tidak membuatnya otomatis.
+  // Tanpa ini, cron ditolak 401 dan pengingat utang tidak pernah jalan.
   // Endpoint check-overdue menerimanya lewat header
   // `Authorization: Bearer <CRON_SECRET>` karena Vercel Cron tidak bisa
   // mengirim header kustom.

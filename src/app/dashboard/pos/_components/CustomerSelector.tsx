@@ -171,7 +171,7 @@ export function CustomerSelector({ selectedCustomer, onSelectCustomer, onQuickAd
                                         <div className="flex-1 text-left min-w-0">
                                             <div className="flex items-center gap-2">
                                                 <p className="font-medium text-stone-100 truncate">{customer.name}</p>
-                                                {/* ✅ PENANDA CUSTOMER UMUM (berdasar tipe, bukan kode) */}
+                                                {/* PENANDA CUSTOMER UMUM (berdasar tipe, bukan kode) */}
                                                 {customer.type === CustomerType.UMUM && (
                                                     <span className="px-2 py-0.5 bg-[rgba(229,72,77,0.12)] text-[#E5484D] text-[10px] font-medium rounded">
                                                         UMUM

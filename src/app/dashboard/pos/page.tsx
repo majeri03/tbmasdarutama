@@ -13,8 +13,6 @@ import { POSKeyboardShortcuts } from "./_components/POSKeyboardShortcuts";
 import { HoldCartPanel } from "./_components/HoldCartPanel";
 import { POSProduct, CartItem, POSCustomer } from "@/types/pos";
 import { getPOSProducts, getProductByBarcode, getPOSCustomers } from "@/lib/actions/pos.actions";
-// DEPENDENSI PKG-A (lihat pkg-c-NOTES.md): ensureUmumCustomer belum ada di
-// HEAD ini — disediakan paket PKG-A di src/lib/actions/customer.actions.ts.
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
 import { CustomerType, type Customer } from "@prisma/client";
 import { validateStock, getCustomerDiscount } from "@/lib/utils/pos-helpers";
@@ -52,7 +50,7 @@ export default function POSPage() {
     const [showMobileCart, setShowMobileCart] = useState(false);
     const modalRef = useModalChrome(() => setShowMobileCart(false), showMobileCart);
     const { showToast, toast, hideToast } = useToast();
-    // Salesman: daftar dari GET /api/salesmen (disediakan PKG-A). Kosong =
+    // Salesman: daftar dari GET /api/salesmen (disediakan ). Kosong =
     // hanya ada pilihan "Tanpa Sales", transaksi tetap jalan.
     const [salesmen, setSalesmen] = useState<{ id: string; name: string }[]>([]);
     const [selectedSalesmanId, setSelectedSalesmanId] = useState<string>("");
@@ -63,7 +61,7 @@ export default function POSPage() {
     const loadDefaultCustomer = useCallback(async () => {
         const result = await ensureUmumCustomer();
         if (result.success && result.data) {
-            // Bentuk data mengikuti kontrak PKG-A (customer Umum); field
+            // Bentuk data mengikuti kontrak (customer Umum); field
             // opsional diisi fallback supaya tahan terhadap bentuk subset.
             const umum = result.data as unknown as {
                 id: string;
@@ -78,8 +76,8 @@ export default function POSPage() {
                 isActive?: boolean;
                 createdAt?: Date | string;
                 updatedAt?: Date | string;
-                // PKG-F: points wajib ada di POSCustomer (Prisma Customer
-                // kini punya points dari PKG-A). Umum tidak pernah dapat
+                // points wajib ada di POSCustomer (Prisma Customer
+                // kini punya points dari ). Umum tidak pernah dapat
                 // poin, tapi field-nya tetap harus diisi.
                 points?: number;
             };
@@ -116,8 +114,8 @@ export default function POSPage() {
                     isActive: true,
                     createdAt: new Date(),
                     updatedAt: new Date(),
-                    // PKG-F: points wajib ada di POSCustomer (Prisma
-                    // Customer kini punya points dari PKG-A). Cabang ini
+                    // points wajib ada di POSCustomer (Prisma
+                    // Customer kini punya points dari ). Cabang ini
                     // khusus customer UMUM — Umum tidak pernah dapat poin.
                     points: 0,
                     discountPercent: getCustomerDiscount(customerUmum.type),
@@ -599,11 +597,6 @@ export default function POSPage() {
                         items={cartItems}
                         customer={selectedCustomer}
                         discount={discount}
-                        // DEPENDENSI (lihat pkg-c-NOTES.md): PaymentModal di HEAD ini
-                        // belum menerima prop salesmanId — paket lain harus
-                        // menambahkannya (opsional) dan meneruskannya ke
-                        // createPosTransaction/createSale; createSaleSchema
-                        // (PKG-A) harus menerima salesmanId opsional.
                         salesmanId={selectedSalesmanId || undefined}
                         onSuccess={handlePaymentSuccess}
                         showToast={showToast}

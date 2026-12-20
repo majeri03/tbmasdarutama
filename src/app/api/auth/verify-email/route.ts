@@ -3,7 +3,7 @@ import { successResponse, errorResponse } from "@/lib/utils/api";
 import { verifyEmailOtp } from "@/lib/actions/email-verification.actions";
 
 // APK OTP (24 Nov 2026): route tipis REST di atas server action web
-// verifyEmailOtp (PKG-I 23 Nov 2026 + patch web OTP 24 Nov 2026).
+// verifyEmailOtp (23 Nov 2026 + patch web OTP 24 Nov 2026).
 // TIDAK ada skema OTP baru di sini: kode 6 digit, hash SHA-256,
 // kedaluwarsa 15 menit, maks 5x salah, rate limit 10x/jam per IP —
 // semuanya tetap di dalam verifyEmailOtp. Route ini PUBLIK (tanpa login),

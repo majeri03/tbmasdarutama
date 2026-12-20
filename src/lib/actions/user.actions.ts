@@ -99,7 +99,7 @@ export async function createUser(data: UserFormValues) {
 
     const hashedPassword = await bcrypt.hash(data.password, 10);
 
-    // PKG-I (23 Nov 2026, OTP verifikasi email): akun baru SELALU dibuat
+    // akun baru SELALU dibuat
     // nonaktif dulu (toggle "Akun Aktif" di form diabaikan untuk akun
     // baru) dan kode OTP 6 digit dikirim ke emailnya. Akun baru bisa
     // dipakai setelah pemiliknya memasukkan kode di /verify-email.
@@ -161,7 +161,7 @@ export async function updateUser(id: string, data: UserFormValues) {
     });
     if (!current) return { success: false, error: "User tidak ditemukan" };
 
-    // PKG-I: email akun yang BELUM terverifikasi diganti -> kirim OTP baru
+    // email akun yang BELUM terverifikasi diganti -> kirim OTP baru
     // ke alamat yang benar (OTP lama ikut gugur). Akun yang sudah aktif
     // tidak kena aturan ini.
     const emailChangedOnPendingAccount =
@@ -217,7 +217,7 @@ export async function updateUser(id: string, data: UserFormValues) {
       data: updateData,
     });
 
-    // PKG-I: email akun yang belum terverifikasi diganti -> kirim OTP baru
+    // email akun yang belum terverifikasi diganti -> kirim OTP baru
     // ke alamat yang benar (OTP lama gugur karena sendVerificationOtp
     // menghapus token lama).
     if (emailChangedOnPendingAccount) {

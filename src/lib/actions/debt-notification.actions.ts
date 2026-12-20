@@ -11,7 +11,7 @@ import {
   recordRateLimitHit,
 } from "@/lib/utils/rate-limit";
 
-// PKG-H (23 Nov 2026, email pengingat utang): kelola daftar email
+// kelola daftar email
 // penerima ringkasan utang jatuh tempo + info terakhir terkirim + kirim
 // email tes. SEMUA aksi di sini SUPER_ADMIN saja (sama seperti
 // pengaturan poin di tab Sales — MANAGE_STORE_SETTINGS).

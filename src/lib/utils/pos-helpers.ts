@@ -9,7 +9,7 @@ export function getCustomerDiscount(customerType: CustomerType): number {
       return 5; // 5%
     case "PROYEK":
       return 10; // 10%
-      case "REGULER": // ✅ FIXED: REGULER bukan REGULAR
+      case "REGULER": // FIXED: REGULER bukan REGULAR
       return 0;
     default:
       return 0; // Regular = no discount
@@ -19,7 +19,7 @@ export function isDefaultCustomer(customerCode: string): boolean {
   return customerCode === "CUST-00001"; 
 }
 
-// ✅ Convert Prisma Decimal to number
+// Convert Prisma Decimal to number
 export function decimalToNumber(decimal: number | Decimal): number {
   if (typeof decimal === "number") {
     return decimal;
@@ -139,7 +139,7 @@ export function generateSearchQuery(input: string): {
 } {
   const trimmedInput = input.trim();
   
-  // ✅ If starts with "PRD-" or "BAR-", it's a code/barcode
+  // If starts with "PRD-" or "BAR-", it's a code/barcode
   if (/^(PRD-|BAR-)/i.test(trimmedInput)) {
     return { 
       barcode: trimmedInput, 
@@ -147,7 +147,7 @@ export function generateSearchQuery(input: string): {
     };
   }
   
-  // ✅ If all uppercase/numbers/dash, could be code or barcode
+  // If all uppercase/numbers/dash, could be code or barcode
   if (/^[A-Z0-9-]+$/.test(trimmedInput)) {
     return { 
       barcode: trimmedInput, 
@@ -156,6 +156,6 @@ export function generateSearchQuery(input: string): {
     };
   }
   
-  // ✅ Otherwise, it's a product name
+  // Otherwise, it's a product name
   return { name: trimmedInput };
 }

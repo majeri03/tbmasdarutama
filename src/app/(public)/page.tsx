@@ -40,7 +40,7 @@ export default async function LandingPage() {
           Kalau belum ada produk, komponen menampilkan status kosong
           yang anggun beserta CTA hubungi kami. Toggle
           showFeaturedProducts saat ini tidak lagi menyembunyikan
-          section ini; lihat NOTES.md bila perilaku lama diinginkan. */}
+          section ini. */}
       <LandingProducts products={products ?? []} />
 
       {/* Contact Section */}

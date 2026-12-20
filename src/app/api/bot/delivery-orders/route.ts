@@ -249,7 +249,7 @@ type CreateItemInput = {
  * POST /api/bot/delivery-orders — Level 1 & 2.
  * Buat surat jalan dari SATU penjualan POS/manual yang sudah ada.
  * Meniru createDeliveryOrder di delivery-order.actions.ts, dengan dua
- * perbedaan yang disengaja (lihat NOTES.md):
+ * perbedaan yang disengaja:
  * - saleId WAJIB dan sale harus ada (bot TIDAK membuat auto-invoice +
  *   auto-hutang seperti DO manual web); customerId diambil dari sale
  *   (bukan dari body) supaya DO tidak bisa nyambung ke pelanggan lain.

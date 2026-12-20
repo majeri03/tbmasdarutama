@@ -18,7 +18,7 @@ interface SearchParams {
 }
 
 interface PageProps {
-  searchParams: Promise<SearchParams>; // ✅ Next.js 15: searchParams is Promise
+  searchParams: Promise<SearchParams>; // Next.js 15: searchParams is Promise
 }
 
 export default async function CustomersPage({ searchParams }: PageProps) {
@@ -29,7 +29,7 @@ export default async function CustomersPage({ searchParams }: PageProps) {
     redirect("/login");
   }
 
-  // ✅ Await searchParams (Next.js 15 requirement)
+  // Await searchParams (Next.js 15 requirement)
   const params = await searchParams;
 
   // Parse query parameters
@@ -39,7 +39,7 @@ export default async function CustomersPage({ searchParams }: PageProps) {
   const search = params.search || "";
   const typeFilter = params.type;
   
-  // ✅ Fixed: Status filter logic
+  // Fixed: Status filter logic
   let statusFilter: boolean | undefined = undefined;
   if (params.status === "true") {
     statusFilter = true;

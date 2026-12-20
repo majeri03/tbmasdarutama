@@ -19,7 +19,7 @@ import {
   TURNSTILE_ERROR_MESSAGE,
 } from "@/lib/utils/turnstile";
 
-// PKG-I (23 Nov 2026, OTP verifikasi email akun baru).
+// (23 Nov 2026, OTP verifikasi email akun baru).
 // Alur: SUPER_ADMIN membuat akun -> akun dibuat isActive=false + kode OTP
 // 6 digit dikirim ke emailnya -> pemilik akun memasukkan kode di halaman
 // publik /verify-email -> akun aktif dan bisa login. Akun yang belum

@@ -56,12 +56,12 @@ interface Product {
   currentStock: number;
   minStock: number;
   isActive: boolean;
-  createdAt: Date;              // ✅ TAMBAHKAN
-  updatedAt: Date;              // ✅ TAMBAHKAN
+  createdAt: Date;              // TAMBAHKAN
+  updatedAt: Date;              // TAMBAHKAN
   deletedAt?: Date | null;      // Item 66: terisi untuk produk yang dihapus
-  categoryId: string;           // ✅ TAMBAHKAN
-  subCategoryId: string | null; // ✅ TAMBAHKAN
-  supplierId: string | null;    // ✅ TAMBAHKAN
+  categoryId: string;           // TAMBAHKAN
+  subCategoryId: string | null; // TAMBAHKAN
+  supplierId: string | null;    // TAMBAHKAN
   category: Category;
   subCategory: SubCategory | null;
   supplier: Supplier | null;
@@ -133,7 +133,7 @@ export function ProductTable({
   }, [initialProducts]);
 
   const totalPages = Math.ceil(initialTotal / initialLimit);
-  // ✅ Initialize filters from URL on mount
+  // Initialize filters from URL on mount
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
@@ -185,7 +185,7 @@ export function ProductTable({
   //     page: 1,
   //     categoryId: selectedCategory || undefined,
   //     supplierId: selectedSupplier || undefined,
-  //     isActive: statusFilter === null ? undefined : statusFilter,  // ✅ Convert null to undefined
+  //     isActive: statusFilter === null ? undefined : statusFilter,  // Convert null to undefined
   //     lowStock: lowStockFilter,
   //   });
   // };
@@ -362,7 +362,7 @@ export function ProductTable({
                     const newCategory = e.target.value;
                     setSelectedCategory(newCategory);
 
-                    // ✅ Trigger refresh dengan setTimeout
+                    // Trigger refresh dengan setTimeout
                     setTimeout(() => {
                       setCurrentPage(1);
                       onRefresh({
@@ -397,7 +397,7 @@ export function ProductTable({
                     const newSupplier = e.target.value;
                     setSelectedSupplier(newSupplier);
 
-                    // ✅ Trigger refresh dengan setTimeout
+                    // Trigger refresh dengan setTimeout
                     setTimeout(() => {
                       setCurrentPage(1);
                       onRefresh({
@@ -430,10 +430,10 @@ export function ProductTable({
                   value={statusFilter === null ? "" : statusFilter ? "active" : "inactive"}
                   onChange={(e) => {
                     const value = e.target.value;
-                    const newStatus = value === "" ? null : value === "active" ? true : false;  // ✅ Explicit true/false
+                    const newStatus = value === "" ? null : value === "active" ? true : false;  // Explicit true/false
                     setStatusFilter(newStatus);
 
-                    // ✅ Trigger refresh dengan setTimeout agar state updated
+                    // Trigger refresh dengan setTimeout agar state updated
                     setTimeout(() => {
                       setCurrentPage(1);
                       onRefresh({
@@ -467,7 +467,7 @@ export function ProductTable({
                       const newLowStock = e.target.checked;
                       setLowStockFilter(newLowStock);
 
-                      // ✅ Trigger refresh dengan setTimeout
+                      // Trigger refresh dengan setTimeout
                       setTimeout(() => {
                         setCurrentPage(1);
                         onRefresh({

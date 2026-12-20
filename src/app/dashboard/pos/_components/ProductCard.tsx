@@ -1,7 +1,7 @@
 "use client";
 
 import { POSProduct } from "@/types/pos";
-import { formatCurrency } from "@/lib/utils/pos-helpers"; // ✅ ADDED: decimalToNumber
+import { formatCurrency } from "@/lib/utils/pos-helpers"; // ADDED: decimalToNumber
 import { Package, ShoppingCart } from "lucide-react";
 import Image from "next/image";
 
@@ -16,7 +16,7 @@ export function ProductCard({ product, onAddToCart }: ProductCardProps) {
     const displayPrice = primaryUnit ? primaryUnit.sellPrice : 0;
 
     // Get primary image
-    const primaryImage = product.productImages.find((img) => img.isPrimary)?.imageUrl; // ✅ FIXED: productImages
+    const primaryImage = product.productImages.find((img) => img.isPrimary)?.imageUrl; // FIXED: productImages
 
     // Stock badge color
     const stockColor =

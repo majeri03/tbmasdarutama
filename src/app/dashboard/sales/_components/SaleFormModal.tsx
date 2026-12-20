@@ -28,9 +28,9 @@ interface Product {
     productUnits: Array<{
         id: string;
         unitId: string;
-        conversionValue: number;  // ✅ FIX: dari API response
-        sellPrice: number;        // ✅ FIX: dari API response
-        buyPrice: number;         // ✅ FIX: dari API response
+        conversionValue: number;  // FIX: dari API response
+        sellPrice: number;        // FIX: dari API response
+        buyPrice: number;         // FIX: dari API response
         isPrimary: boolean;
         unit: {
             id: string;
@@ -219,18 +219,18 @@ export function SaleFormModal({ onSuccess }: SaleFormModalProps) {
                 customerId,
                 items: cart.map((item) => ({
                     productId: item.productId,
-                    productUnitId: item.productUnitId,  // ✅ FIX: ganti ke productUnitId
+                    productUnitId: item.productUnitId,  // FIX: ganti ke productUnitId
                     quantity: item.quantity,
                     unitPrice: item.unitPrice,
                     discount: item.discount,
-                    subtotal: item.subtotal,  // ✅ FIX: tambahkan subtotal
+                    subtotal: item.subtotal,  // FIX: tambahkan subtotal
                 })),
                 discount: totals.discountAmount,
                 tax: totals.taxAmount,
                 paymentMethod,
                 paidAmount,
-                totalAmount: totals.totalAmount,  // ✅ FIX: tambahkan totalAmount
-                grandTotal: totals.grandTotal,    // ✅ FIX: tambahkan grandTotal
+                totalAmount: totals.totalAmount,  // FIX: tambahkan totalAmount
+                grandTotal: totals.grandTotal,    // FIX: tambahkan grandTotal
                 changeAmount: totals.changeAmount,
                 notes: notes || undefined,
             });

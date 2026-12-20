@@ -560,7 +560,7 @@ export class NotificationService {
     return { debtSent, stockSent };
   }
 
-  // ── PKG-H (23 Nov 2026): email ringkasan utang jatuh tempo ─────────────
+  // ── email ringkasan utang jatuh tempo ─────────────
   // Dipanggil endpoint /api/notifications/check-overdue (cron harian
   // 08:00 WITA) setelah push. Satu email ringkasan per hari ke semua
   // penerima aktif — BUKAN satu email per utang.
@@ -611,7 +611,7 @@ export class NotificationService {
     return unique.length > 0 ? unique : fallback;
   }
 
-  /** Alamat dasar web dari env (PKG-J: domain baru tbmasdarutama.vercel.app). */
+  /** Alamat dasar web dari env (domain baru tbmasdarutama.vercel.app). */
   private static appBaseUrl(): string {
     const raw = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
     // Fallback domain BARU — JANGAN hardcode domain lama (masdarutama.tech).
@@ -622,7 +622,7 @@ export class NotificationService {
   /**
    * Deep link aplikasi (skema tbmasdarutama://) untuk tombol "Buka di Aplikasi"
    * di email. Ini BUKAN URL web — skemanya tetap dan tidak memakai domain,
-   * jadi tidak terpengaruh migrasi domain (PKG-J).
+   * jadi tidak terpengaruh migrasi domain.
    */
   private static appDebtLink(kind: "customer" | "supplier"): string {
     return `tbmasdarutama://utang?jenis=${kind}`;
