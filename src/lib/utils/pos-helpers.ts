@@ -40,9 +40,14 @@ export function calculateCart(
   const effItems = items.map((item) => {
     const gross = item.subtotal + item.discount;
     const effDiscount = Math.min(Math.max(item.discount, 0), Math.max(gross, 0));
-    return { subtotal: Math.max(0, gross - effDiscount), discount: effDiscount };
+    return { gross: Math.max(0, gross), subtotal: Math.max(0, gross - effDiscount), discount: effDiscount };
   });
-  const subtotal = effItems.reduce((sum, item) => sum + item.subtotal, 0);
+  // subtotal = kotor (sebelum diskon item), supaya rincian di layar
+  // terbaca urut: Subtotal - Diskon Item - Diskon Customer - Diskon
+  // Total = TOTAL. subtotalNet adalah basis diskon customer dan angka
+  // yang sama dengan totalAmount hitung ulang server.
+  const subtotal = effItems.reduce((sum, item) => sum + item.gross, 0);
+  const subtotalNet = effItems.reduce((sum, item) => sum + item.subtotal, 0);
 
   // 2. Calculate total item discount
   // BUG #23 (batch 1b): semua komponen diskon dibulatkan SEKALI ke rupiah
@@ -56,11 +61,11 @@ export function calculateCart(
   // Rp127,50). Tanpa pembulatan di sini, tampilan membulatkan diskon ke
   // Rp128 tapi total dihitung dari nilai mentah (Rp2.422,50 -> tampil
   // Rp2.423) sehingga keduanya selisih Rp1.
-  // FIX AUDIT (9 Des 2026, LOG-106): basisnya subtotal NET (sudah bersih
-  // diskon item). Rumus lama (subtotal - itemDiscount) mengurangkan diskon
-  // item dua kali — pelanggan GROSIR/PROYEK kelebihan bayar.
+  // Basisnya subtotal NET (sudah bersih diskon item). Diskon item hanya
+  // dikurangkan sekali, lewat totalDiscount di bawah terhadap subtotal
+  // kotor — bukan lagi dari subtotal net.
   const customerDiscount = Math.round(
-    subtotal * (customerDiscountPercent / 100)
+    subtotalNet * (customerDiscountPercent / 100)
   );
 
   // Diskon tambahan (input manual, rupiah) juga dibulatkan ke rupiah bulat.
@@ -70,7 +75,7 @@ export function calculateCart(
   // total diskon ke totalAmount di computeGrandTotal).
   const roundedAdditionalDiscount = Math.min(
     Math.max(Math.round(additionalDiscount), 0),
-    Math.max(0, subtotal - itemDiscount - customerDiscount)
+    Math.max(0, subtotalNet - customerDiscount)
   );
 
   // 4. Total discount (item + additional + customer)

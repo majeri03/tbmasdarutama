@@ -160,6 +160,11 @@ export function prepareCheckoutItems(
  * Hitung grand total dari total item (diskon total & pajak dibatasi
  * supaya tidak negatif). Diskon & pajak dibulatkan SEKALI ke rupiah
  * bulat (Math.round) sebelum dipakai menghitung grand total.
+ *
+ * totalAmount di sini sudah bersih diskon per item (lihat
+ * prepareCheckoutItems), jadi `discount` hanya boleh berisi diskon di
+ * luar item (diskon customer + diskon tambahan). Mengirim diskon item
+ * lagi ke sini mengurangkannya dua kali.
  */
 export function computeGrandTotal(
   totalAmount: number,

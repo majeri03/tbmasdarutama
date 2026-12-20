@@ -2,12 +2,12 @@ import { describe, it, expect } from "vitest";
 import { calculateCart } from "./pos-helpers";
 import type { CartItem, POSCustomer } from "@/types/pos";
 
-// FIX AUDIT (9 Des 2026, LOG-106, LOG-111): regresi diskon keranjang POS.
-// LOG-106: diskon pelanggan GROSIR/PROYEK dihitung dari subtotal NET
-// (sudah bersih diskon item) — rumus lama (subtotal - itemDiscount)
-// mengurangkan diskon item dua kali.
-// LOG-111: diskon tambahan dijepit ke [0, sisa subtotal] dan subtotal
-// baris dijepit di 0, sama seperti server (prepareCheckoutItems /
+// Regresi diskon keranjang POS.
+// Diskon pelanggan GROSIR/PROYEK dihitung dari subtotal NET (sudah
+// bersih diskon item), dan diskon item hanya dikurangkan sekali:
+// subtotal kotor - diskon item - diskon customer - diskon tambahan.
+// Diskon tambahan dijepit ke [0, sisa subtotal net] dan subtotal baris
+// dijepit di 0, sama seperti server (prepareCheckoutItems /
 // computeGrandTotal), supaya angka tampil = angka yang disimpan.
 
 function item(over: Partial<CartItem>): CartItem {
@@ -33,16 +33,18 @@ function grosir(): POSCustomer {
   return { type: "GROSIR" } as unknown as POSCustomer;
 }
 
-describe("calculateCart — LOG-106 diskon pelanggan dari subtotal net", () => {
+describe("calculateCart — diskon pelanggan dari subtotal net", () => {
   it("GROSIR 5% dari Rp90.000 net = Rp4.500 (bukan Rp4.000)", () => {
     // 1 item Rp100.000, diskon item Rp10.000 -> subtotal net Rp90.000.
     const result = calculateCart(
       [item({ discount: 10000, subtotal: 90000 })],
       grosir()
     );
+    expect(result.subtotal).toBe(100000);
     expect(result.customerDiscount).toBe(4500);
     expect(result.totalDiscount).toBe(10000 + 4500);
-    expect(result.grandTotal).toBe(90000 - 10000 - 4500);
+    // 100.000 - 10.000 - 4.500 = 85.500 (bukan 75.500).
+    expect(result.grandTotal).toBe(85500);
   });
 
   it("tanpa diskon item, GROSIR 5% dari subtotal penuh", () => {
@@ -57,11 +59,12 @@ describe("calculateCart — LOG-106 diskon pelanggan dari subtotal net", () => {
       { type: "PROYEK" } as unknown as POSCustomer
     );
     expect(result.customerDiscount).toBe(8000);
-    expect(result.grandTotal).toBe(80000 - 20000 - 8000);
+    // 100.000 - 20.000 - 8.000 = 72.000 (bukan 52.000).
+    expect(result.grandTotal).toBe(72000);
   });
 });
 
-describe("calculateCart — LOG-111 jepit diskon", () => {
+describe("calculateCart — jepit diskon", () => {
   it("diskon tambahan negatif dijepit ke 0 (total tidak naik)", () => {
     const result = calculateCart([item({})], null, -5000);
     expect(result.grandTotal).toBe(100000);
@@ -81,8 +84,42 @@ describe("calculateCart — LOG-111 jepit diskon", () => {
       [item({ discount: 105000, subtotal: -5000 })],
       null
     );
-    expect(result.subtotal).toBe(0);
+    expect(result.subtotal).toBe(100000);
     expect(result.itemDiscount).toBe(100000);
     expect(result.grandTotal).toBe(0);
+  });
+});
+
+describe("calculateCart — regresi diskon item tidak dobel", () => {
+  it("REGULER dengan diskon item: total hanya berkurang sekali", () => {
+    const result = calculateCart(
+      [item({ discount: 10000, subtotal: 90000 })],
+      { type: "REGULER" } as unknown as POSCustomer
+    );
+    expect(result.customerDiscount).toBe(0);
+    expect(result.grandTotal).toBe(90000);
+  });
+
+  it("qty > 1 dengan diskon item dan GROSIR", () => {
+    // 2 x 100.000 = 200.000, diskon item 30.000 -> net 170.000,
+    // GROSIR 5% = 8.500, total 161.500.
+    const result = calculateCart(
+      [item({ quantity: 2, discount: 30000, subtotal: 170000 })],
+      grosir()
+    );
+    expect(result.subtotal).toBe(200000);
+    expect(result.customerDiscount).toBe(8500);
+    expect(result.grandTotal).toBe(161500);
+  });
+
+  it("diskon item + customer + tambahan digabung sekali", () => {
+    // 100.000 - 10.000 item - 4.500 GROSIR - 5.000 tambahan = 80.500.
+    const result = calculateCart(
+      [item({ discount: 10000, subtotal: 90000 })],
+      grosir(),
+      5000
+    );
+    expect(result.totalDiscount).toBe(10000 + 4500 + 5000);
+    expect(result.grandTotal).toBe(80500);
   });
 });

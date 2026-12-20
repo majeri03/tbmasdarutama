@@ -123,8 +123,12 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
                     discount: item.discount,
                     subtotal: item.subtotal,
                 })),
-                totalAmount: calculation.subtotal,
-                discount: discount + calculation.itemDiscount + calculation.customerDiscount,
+                // totalAmount = subtotal bersih diskon item (sama dengan
+                // hitung ulang server). discount = diskon di luar item
+                // (customer + tambahan) saja — diskon item sudah bersih
+                // di totalAmount, jangan dikirim lagi.
+                totalAmount: calculation.subtotal - calculation.itemDiscount,
+                discount: calculation.totalDiscount - calculation.itemDiscount,
                 tax: calculation.tax,
                 grandTotal: calculation.grandTotal,
                 paymentMethod,
