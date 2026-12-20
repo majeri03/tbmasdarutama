@@ -17,7 +17,6 @@ import {
   computeStockAdjustment,
   computeDeleteReversal,
 } from "@/lib/pure/stock-adjustment";
-import { auth } from "@/lib/auth";
 import { requireMinimumRole, requirePermission, type AuthSession } from "../utils/role";
 
 export async function getStockMovements(
@@ -128,7 +127,7 @@ export async function getStockMovements(
 }
 
 export async function getLowStockProducts() {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "KASIR");
     // Item 96 (WS-G, 25 Nov 2026): SATU definisi stok rendah di halaman
@@ -184,7 +183,7 @@ export async function getLowStockProducts() {
 export async function createStockAdjustment(input: StockAdjustmentInput) {
   try {
     // Validate session
-    const session = await auth();
+    const session = await resolveActionSession();
     if (!session?.user) {
       return {
         success: false,
@@ -296,7 +295,7 @@ export async function createStockAdjustment(input: StockAdjustmentInput) {
 }
 
 export async function getStockStatistics() {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "KASIR");
     // Total products
@@ -405,7 +404,7 @@ export async function getStockStatistics() {
 }
 
 export async function getStockByProduct(productId: string) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "KASIR");
     const product = await prisma.product.findUnique({
@@ -449,7 +448,7 @@ export async function getStockByProduct(productId: string) {
 export async function deleteStockMovement(id: string) {
   try {
     // Validate session
-    const session = await auth();
+    const session = await resolveActionSession();
     if (!session?.user) {
       return {
         success: false,

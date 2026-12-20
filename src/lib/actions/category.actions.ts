@@ -6,7 +6,6 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requireMinimumRole, requirePermission, type AuthSession } from "@/lib/utils/role";
-import { auth } from "@/lib/auth";
 const categoryServerSchema = z.object({
   name: z.string().min(1).max(100).trim(),
   description: z.string().trim().nullable().default(null),
@@ -23,7 +22,7 @@ export type SubCategoryFormData = z.infer<typeof subCategoryServerSchema>;
 
 //CREATE CATEGORY
 export async function createCategory(data: CategoryFormData) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "ADMIN");
     const validatedData = categoryServerSchema.parse(data);
@@ -150,9 +149,14 @@ export async function getCategories(
 
 //GET CATEGORY BY ID
 export async function getCategoryById(id: string) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
-    requireMinimumRole(session, "ADMIN");
+    // Samakan dengan izin baca daftar kategori (VIEW_CATEGORIES,
+    // termasuk KASIR) dan gerbang route GET /api/categories/[id]:
+    // dulu action menuntut ADMIN, jadi detail kategori dari APK
+    // akun kasir selalu gagal padahal daftarnya boleh dibaca.
+    // Ini izin BACA saja; tulis kategori tetap ADMIN+.
+    requirePermission(session, "VIEW_CATEGORIES");
     const category = await prisma.category.findUnique({
       where: { id },
       include: {
@@ -197,7 +201,7 @@ export async function getCategoryById(id: string) {
 
 //UPDATE CATEGORY
 export async function updateCategory(id: string, data: CategoryFormData) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "ADMIN");
     const validatedData = categoryServerSchema.parse(data);
@@ -258,7 +262,7 @@ export async function updateCategory(id: string, data: CategoryFormData) {
 
 //DELETE CATEGORY
 export async function deleteCategory(id: string) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "ADMIN");
     const category = await prisma.category.findUnique({
@@ -315,7 +319,7 @@ export async function deleteCategory(id: string) {
 
 //CREATE SUB-CATEGORY
 export async function createSubCategory(data: SubCategoryFormData) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "ADMIN");
     const validatedData = subCategoryServerSchema.parse(data);
@@ -375,7 +379,7 @@ export async function createSubCategory(data: SubCategoryFormData) {
 
 //UPDATE SUB-CATEGORY
 export async function updateSubCategory(id: string, data: SubCategoryFormData) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "ADMIN");
     const validatedData = subCategoryServerSchema.parse(data);
@@ -442,7 +446,7 @@ export async function updateSubCategory(id: string, data: SubCategoryFormData) {
 
 //DELETE SUB-CATEGORY
 export async function deleteSubCategory(id: string) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "ADMIN");
     const subCategory = await prisma.subCategory.findUnique({

@@ -10,7 +10,6 @@ import {
   type CreateProductInput,
   type UpdateProductInput,
 } from "@/lib/validations/product.schema";
-import { auth } from "../auth";
 import { requireMinimumRole, requirePermission, type AuthSession } from "@/lib/utils/role";
 import {
   confirmR2Files,
@@ -117,7 +116,7 @@ export async function createProduct(
   opts?: { tx?: Prisma.TransactionClient; skipSideEffects?: boolean }
 ) {
   try {
-    const session = await auth();
+    const session = await resolveActionSession();
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
@@ -496,7 +495,7 @@ export async function getProductById(id: string, externalSession?: AuthSession |
 
 //    UPDATE PRODUCT   
 export async function updateProduct(id: string, data: UpdateProductInput) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requirePermission(session, "EDIT_PRODUCT");
     const validatedData = updateProductSchema.parse(data);
@@ -697,7 +696,7 @@ export async function updateProduct(id: string, data: UpdateProductInput) {
 
 //    DELETE PRODUCT   
 export async function deleteProduct(id: string) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requirePermission(session, "DELETE_PRODUCT");
     const product = await prisma.product.findUnique({
@@ -761,7 +760,7 @@ export async function deleteProduct(id: string) {
 // tidak ada hanya melempar P2025 lalu dijawab "Gagal restore produk".
 export async function restoreProduct(id: string) {
   try {
-    const session = await auth();
+    const session = await resolveActionSession();
 
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
@@ -812,7 +811,7 @@ export async function restoreProduct(id: string) {
 // ini produk yang dihapus tidak bisa ditemukan lagi dari UI mana pun,
 // padahal dialog hapus menjanjikan "bisa direstore jika diperlukan".
 export async function getDeletedProducts() {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requirePermission(session, "EDIT_PRODUCT");
     const isKasir = session?.user?.role === "KASIR";
@@ -855,7 +854,7 @@ export async function getDeletedProducts() {
 }
 //    TOGGLE PRODUCT STATUS   
 export async function toggleProductStatus(id: string) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requirePermission(session, "EDIT_PRODUCT");
     const product = await prisma.product.findUnique({
@@ -896,7 +895,7 @@ export async function toggleProductStatus(id: string) {
 
 //    GET PRODUCTS FOR SELECT   
 export async function getProductsForSelect() {
-  const session = await auth();
+  const session = await resolveActionSession();
   requireMinimumRole(session, "KASIR"); // All roles can view for POS
   try {
     const products = await prisma.product.findMany({

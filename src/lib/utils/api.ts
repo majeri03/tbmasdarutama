@@ -136,6 +136,37 @@ export async function resolveActionSession(
 }
 
 /**
+ * Sesi dashboard WEB saja (cookie NextAuth), tanpa Bearer mobile.
+ *
+ * Untuk gerbang yang memang hanya berlaku di web — mis. matriks
+ * Akses Halaman (PageAccess): matriks itu mengatur halaman dashboard
+ * web, jadi tidak boleh ikut memblokir APK yang masuk lewat Bearer.
+ * `auth()` saja TIDAK cukup untuk membedakan, karena auth() punya
+ * fallback Bearer sendiri (lihat src/lib/auth.ts); permintaan APK
+ * akan terlihat seperti sesi web. Karena itu keberadaan header
+ * Authorization: Bearer diperiksa lebih dulu: ada Bearer = bukan
+ * sesi web, kembalikan null dan biarkan gerbang izin role pemanggil
+ * (resolveActionSession + requirePermission) yang menentukan.
+ * Browser web tidak pernah mengirim header Authorization.
+ */
+export async function getWebCookieSession() {
+  try {
+    const reqHeaders = await headers();
+    const authHeader = reqHeaders.get("authorization");
+    if (authHeader?.startsWith("Bearer ")) return null;
+  } catch {
+    // Di luar konteks request: perlakukan sebagai bukan sesi web.
+    return null;
+  }
+  try {
+    const session = await auth();
+    return session?.user?.id ? session : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Validates the session AND checks minimum role.
  * Returns the session if authorized, null otherwise.
  */
