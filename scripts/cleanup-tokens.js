@@ -1,7 +1,6 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
-
 async function main() {
+  const { PrismaClient } = await import('@prisma/client');
+  const prisma = new PrismaClient();
   // Hapus token yang bukan format Expo Push Token
   const deleted = await prisma.deviceToken.deleteMany({
     where: { NOT: { token: { startsWith: 'ExponentPushToken' } } }

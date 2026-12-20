@@ -8,6 +8,26 @@ import { deleteR2FileByUrl } from "@/lib/utils/r2-tracking";
 // Alias helper for consistency
 const extractFilenameFromUrl = extractR2Filename;
 
+// Bentuk data hasil select Prisma yang dipakai statistik di bawah.
+interface CategoryWithImages {
+  id: string;
+  name: string;
+  products: Array<{
+    id: string;
+    productImages: Array<{ id: string; imageUrl: string }>;
+  }>;
+}
+
+interface CreatedAtRow {
+  createdAt: Date;
+}
+
+interface R2FolderStat {
+  folder: string;
+  _count: { _all: number };
+  _sum: { sizeBytes: number | null };
+}
+
 // PENTEST FIX (22 Nov 2026, L4/M14): pola key R2 yang sama seperti
 // DELETE /api/upload — dipakai untuk membedakan file R2 asli dari URL
 // luar (placeholder dsb.) yang tidak ada di R2.
@@ -108,10 +128,10 @@ export async function GET() {
       productSizeById.set(f.ownerId, (productSizeById.get(f.ownerId) ?? 0) + f.sizeBytes);
     }
 
-    const categoryStats = categories.map((cat: any) => {
+    const categoryStats = categories.map((cat: CategoryWithImages) => {
       let imageCount = 0;
       let sizeBytes = 0;
-      cat.products.forEach((p: any) => {
+      cat.products.forEach((p) => {
         imageCount += p.productImages.length;
         sizeBytes += productSizeById.get(p.id) ?? 0;
       });
@@ -156,14 +176,14 @@ export async function GET() {
     // Hitung total bukti unik
     const deliveryProofTotal = Math.max(allDeliveryPhotos.length, allDeliveryOrdersWithProof.length);
     const deliveryProofOlder30Days = allDeliveryPhotos.filter(
-      (d: any) => new Date(d.createdAt) < thirtyDaysAgo
+      (d: CreatedAtRow) => new Date(d.createdAt) < thirtyDaysAgo
     ).length || allDeliveryOrdersWithProof.filter(
-      (d: any) => new Date(d.createdAt) < thirtyDaysAgo
+      (d: CreatedAtRow) => new Date(d.createdAt) < thirtyDaysAgo
     ).length;
     const deliveryProofOlder60Days = allDeliveryPhotos.filter(
-      (d: any) => new Date(d.createdAt) < sixtyDaysAgo
+      (d: CreatedAtRow) => new Date(d.createdAt) < sixtyDaysAgo
     ).length || allDeliveryOrdersWithProof.filter(
-      (d: any) => new Date(d.createdAt) < sixtyDaysAgo
+      (d: CreatedAtRow) => new Date(d.createdAt) < sixtyDaysAgo
     ).length;
 
     // 4. Bukti Transfer Penjualan & Piutang
@@ -193,8 +213,8 @@ export async function GET() {
 
     const paymentProofTotal = allSalesWithProof.length + allDebtPaymentsWithProof.length;
     const paymentProofOlder30Days =
-      allSalesWithProof.filter((s: any) => new Date(s.createdAt) < thirtyDaysAgo).length +
-      allDebtPaymentsWithProof.filter((d: any) => new Date(d.createdAt) < thirtyDaysAgo).length;
+      allSalesWithProof.filter((s: CreatedAtRow) => new Date(s.createdAt) < thirtyDaysAgo).length +
+      allDebtPaymentsWithProof.filter((d: CreatedAtRow) => new Date(d.createdAt) < thirtyDaysAgo).length;
 
     // 5. Hero / Banner Images
     const heroImageCount = await prisma.heroImage.count();
@@ -265,7 +285,7 @@ export async function GET() {
         // FIX (22 Nov 2026, R2): angka jujur dari tabel pelacakan.
         r2Files: {
           realUsedBytes: realTotalBytes,
-          byFolder: r2ByFolder.map((f: any) => ({
+          byFolder: r2ByFolder.map((f: R2FolderStat) => ({
             folder: f.folder,
             count: f._count._all,
             sizeKB: Math.round((f._sum.sizeBytes ?? 0) / 1024),

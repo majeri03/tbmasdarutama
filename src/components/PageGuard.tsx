@@ -32,19 +32,26 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
   const normalizeRole = (role?: string) => (role || "").toUpperCase().replace(/[\s-]+/g, "_");
   const isSuperAdmin = normalizeRole(session?.user?.role) === "SUPER_ADMIN";
 
-  // Cek hak akses — dipisah supaya tombol "Coba lagi" bisa memanggil ulang.
-  const checkAccess = useCallback(() => {
-    if (!isSuperAdmin) {
-      setFetchFailed(false);
-      setAllowed(null);
-      const minRole = ROLE_GATED_PAGE_KEYS[pageKey];
-      if (minRole) {
-        setAllowed(hasMinimumRole(session, minRole));
-        return;
-      }
+  const minRole = ROLE_GATED_PAGE_KEYS[pageKey];
+
+  // Reset hasil cek matriks kalau halaman/role berubah — disesuaikan saat
+  // render (pola resmi React), bukan setState sinkron di dalam effect.
+  const accessKey = `${pageKey}|${normalizeRole(session?.user?.role)}`;
+  const [prevAccessKey, setPrevAccessKey] = useState(accessKey);
+  if (accessKey !== prevAccessKey) {
+    setPrevAccessKey(accessKey);
+    setAllowed(null);
+    setFetchFailed(false);
+  }
+
+  // Ambil matriks akses dari server. State hanya diubah di callback
+  // fetch (async), tidak sinkron saat effect berjalan.
+  const fetchAccess = useCallback(
+    (isCancelled: () => boolean) => {
       fetch("/api/page-access")
         .then((r) => r.json())
         .then((res) => {
+          if (isCancelled()) return;
           if (res.success && res.data?.allowedPages) {
             setAllowed(res.data.allowedPages.includes(pageKey));
           } else {
@@ -52,23 +59,43 @@ export default function PageGuard({ pageKey, children }: PageGuardProps) {
           }
         })
         .catch(() => {
+          if (isCancelled()) return;
           // Gagal jaringan: jangan tampil sebagai "Halaman Tidak Tersedia".
           setFetchFailed(true);
           setAllowed(false);
         });
-    }
-  }, [isSuperAdmin, pageKey, session]);
+    },
+    [pageKey]
+  );
+
+  // Tombol "Coba lagi": reset tampilan lalu ambil ulang matriks.
+  const checkAccess = useCallback(() => {
+    setFetchFailed(false);
+    setAllowed(null);
+    fetchAccess(() => false);
+  }, [fetchAccess]);
 
   useEffect(() => {
     if (status === "unauthenticated") {
       router.replace("/login");
-    } else if (status === "authenticated" && !isSuperAdmin) {
-      checkAccess();
+    } else if (status === "authenticated" && !isSuperAdmin && !minRole) {
+      let cancelled = false;
+      fetchAccess(() => cancelled);
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [status, isSuperAdmin, checkAccess, router]);
+  }, [status, isSuperAdmin, minRole, accessKey, fetchAccess, router]);
 
-  // Derived effective permission
-  const isEffectiveAllowed = isSuperAdmin ? true : allowed;
+  // Derived effective permission. Halaman role-gated (salesmen/points)
+  // ditentukan langsung dari role sesi, tanpa state/fetch.
+  const isEffectiveAllowed = isSuperAdmin
+    ? true
+    : minRole
+      ? status === "authenticated"
+        ? hasMinimumRole(session, minRole)
+        : null
+      : allowed;
 
   if (status === "loading" || (!isSuperAdmin && isEffectiveAllowed === null)) {
     return (

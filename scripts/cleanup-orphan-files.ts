@@ -92,8 +92,14 @@ async function run() {
 
     let storageFiles: string[] = [];
     if (listRes && listRes.ok) {
-      const data = await listRes.json();
-      storageFiles = (data.files || []).map((f: any) => (typeof f === "string" ? f : f.name || f.key));
+      // Daftar file dari Worker: tiap entri string key, atau objek
+      // { name } / { key }. Entri tanpa nama/key dibuang.
+      const data = (await listRes.json()) as {
+        files?: Array<string | { name?: string; key?: string }>;
+      };
+      storageFiles = (data.files || [])
+        .map((f) => (typeof f === "string" ? f : f.name || f.key))
+        .filter((key): key is string => typeof key === "string");
     } else {
       console.log("Endpoint /list pada Worker tidak tersedia atau tidak mengembalikan list.");
       console.log("Melakukan audit integritas dari database: semua file terdaftar siap diproteksi.");
@@ -135,8 +141,8 @@ async function run() {
         } else {
           console.warn(`  [GAGAL] Status ${delRes.status}: ${orphan}`);
         }
-      } catch (err: any) {
-        console.warn(`  [ERROR] ${orphan}:`, err?.message);
+      } catch (err) {
+        console.warn(`  [ERROR] ${orphan}:`, err instanceof Error ? err.message : err);
       }
     }
 

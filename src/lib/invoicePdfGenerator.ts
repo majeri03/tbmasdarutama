@@ -61,7 +61,76 @@ export const getTerbilangRupiah = (num: number): string => {
   }
 };
 
-export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) => {
+// Bentuk data penjualan terserialisasi (Decimal sudah jadi number) dari
+// getSaleById, pengaturan toko, dan override layout dari pemanggil.
+interface InvoiceSaleItem {
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  subtotal: number;
+  product: { name: string; code?: string };
+  unit?: { name: string; symbol?: string | null } | null;
+}
+
+interface InvoiceSaleData {
+  invoiceNumber: string;
+  createdAt?: Date | string;
+  saleDate: Date | string;
+  paymentMethod: string;
+  totalAmount: number;
+  discount: number;
+  tax: number;
+  grandTotal: number;
+  paidAmount: number;
+  changeAmount: number;
+  customer?: {
+    name: string;
+    phone?: string | null;
+    address?: string | null;
+  } | null;
+  cashier?: { name: string } | null;
+  saleItems?: InvoiceSaleItem[];
+}
+
+interface InvoiceStoreData {
+  name?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  tagline?: string | null;
+  logoUrl?: string | null;
+  bankName?: string | null;
+  bankAccount?: string | null;
+  bankHolder?: string | null;
+  invoiceLayoutType?: string | null;
+  invoiceShowHeader?: boolean | null;
+  invoiceShowCustomerInfo?: boolean | null;
+  invoiceShowPaymentInfo?: boolean | null;
+  invoiceShowSignature?: boolean | null;
+  invoiceShowFooter?: boolean | null;
+  invoiceShowLogo?: boolean | null;
+  invoiceFooterTerms?: string | null;
+}
+
+interface InvoiceCustomLayout {
+  layoutType?: string;
+  fontSizeScale?: number;
+  showHeader?: boolean;
+  showCustomerInfo?: boolean;
+  showPaymentInfo?: boolean;
+  showSignature?: boolean;
+  showFooter?: boolean;
+  showLogo?: boolean;
+  bankName?: string;
+  bankAccount?: string;
+  bankHolder?: string;
+  footerTerms?: string;
+}
+
+export const generateInvoiceHtml = (
+  sale: InvoiceSaleData,
+  store: InvoiceStoreData,
+  customLayout?: InvoiceCustomLayout
+) => {
   const layout = {
     layoutType: store?.invoiceLayoutType || 'INVOICE_BESAR',
     fontSizeScale: 1.0,
@@ -118,7 +187,7 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
     // Baris item sebagai TABEL 2 kolom (bukan flex): di WebView HP, flex +
     // font monospace yang lebarnya beda membuat "1 Zak x Rp 78.000" patah
     // aneh; sel kanan nowrap menjamin subtotal tidak pernah terbelah.
-    const itemsHtml = items.map((item: any) => `
+    const itemsHtml = items.map((item) => `
       <div style="margin-bottom: 6px; font-size: ${12 * scale}px;">
         <div style="font-weight: bold;">${escapeHtml(item.product.name)}</div>
         <table style="width: 100%; border-collapse: separate; border-spacing: 0; line-height: 1.3;">
@@ -216,7 +285,7 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
           <div class="double-divider"></div>
 
           <div style="font-size: ${12 * scale}px;">
-            <div class="row"><div>Total Qty</div><div class="bold">${items.reduce((sum: number, item: any) => sum + item.quantity, 0)} Pcs</div></div>
+            <div class="row"><div>Total Qty</div><div class="bold">${items.reduce((sum: number, item) => sum + item.quantity, 0)} Pcs</div></div>
             <div class="row"><div>Subtotal</div><div>${formatRupiah(sale.totalAmount)}</div></div>
             ${sale.discount > 0 ? `<div class="row" style="color: #DC2626;"><div>Diskon Global</div><div>-${formatRupiah(sale.discount)}</div></div>` : ''}
             ${sale.tax > 0 ? `<div class="row"><div>Pajak</div><div>${formatRupiah(sale.tax)}</div></div>` : ''}
@@ -253,7 +322,7 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
     `;
   } else if (layout.layoutType === 'SURAT_JALAN') {
     // 2. TEMPLATE SURAT JALAN (DO - NO PRICE DETAILS)
-    const itemsHtml = items.map((item: any, index: number) => `
+    const itemsHtml = items.map((item, index) => `
       <tr style="font-size: ${11 * scale}px;">
         <td style="padding: 6px 8px; border: none; border-right: 1px solid #000000; border-bottom: 1px solid #000000; text-align: center;">${index + 1}</td>
         <td style="padding: 6px 8px; border: none; border-right: 1px solid #000000; border-bottom: 1px solid #000000;">
@@ -453,7 +522,7 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
     `;
   } else if (layout.layoutType === 'FAKTUR_NCR') {
     // 3. FAKTUR NCR (SIMILAR TO A4 BUT NO LOGO, NO GRIDS) — item 208: tanpa garis kotak/tabel, hanya garis bawah header tabel + garis total; baris dirapatkan.
-    const itemsHtml = items.map((item: any, index: number) => {
+    const itemsHtml = items.map((item, index) => {
       const gross = item.quantity * item.unitPrice;
       const discountPercent = item.discount > 0 ? Math.round((item.discount / gross) * 100) : 0;
       return `
@@ -791,7 +860,7 @@ export const generateInvoiceHtml = (sale: any, store: any, customLayout?: any) =
     `;
   } else {
     // 4. TEMPLATE INVOICE BESAR (A4 STYLE - EXACTLY LIKE INVOICE PICTURE!)
-    const itemsHtml = items.map((item: any, index: number) => {
+    const itemsHtml = items.map((item, index) => {
       const gross = item.quantity * item.unitPrice;
       const discountPercent = item.discount > 0 ? Math.round((item.discount / gross) * 100) : 0;
       return `

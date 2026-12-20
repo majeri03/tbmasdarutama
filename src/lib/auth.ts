@@ -1,5 +1,5 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
-import type { NextAuthConfig } from "next-auth";
+import type { NextAuthConfig, Session } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
@@ -328,16 +328,18 @@ export const { handlers, signIn, signOut } = nextAuthInstance;
  *    - If null, checks Authorization Bearer header or authjs.session-token cookie
  *      and validates mobile JWT token via verifyMobileToken()
  */
-export const auth: typeof nextAuthInstance.auth = ((...args: any[]) => {
+type AuthFn = typeof nextAuthInstance.auth;
+
+export const auth: AuthFn = ((...args: unknown[]) => {
   // If called as middleware wrapper (function argument)
   if (typeof args[0] === "function") {
-    return (nextAuthInstance.auth as any)(...args);
+    return (nextAuthInstance.auth as (...a: unknown[]) => unknown)(...args);
   }
 
   // If called directly: await auth()
-  return (async () => {
+  return (async (): Promise<Session | null> => {
     try {
-      const session = await (nextAuthInstance.auth as any)();
+      const session = await nextAuthInstance.auth();
       if (session?.user?.id) {
         if (session.user.role) {
           session.user.role = session.user.role.toUpperCase();
@@ -378,7 +380,7 @@ export const auth: typeof nextAuthInstance.auth = ((...args: any[]) => {
               role: (payload.role || "KASIR").toUpperCase(),
             },
             expires: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-          } as any;
+          };
         }
       }
     } catch {
@@ -387,7 +389,7 @@ export const auth: typeof nextAuthInstance.auth = ((...args: any[]) => {
 
     return null;
   })();
-}) as any;
+}) as AuthFn;
 
 export const getCurrentUser = async () => {
   const session = await auth();

@@ -160,6 +160,10 @@ export const generateInvoiceHtml = (sale: InvoiceData, storeSetting: StoreSettin
     // FAKTUR_NCR (item 208): tanpa logo, tanpa garis tabel/kotak — hanya
     // garis bawah header tabel + garis total; baris lebih rapat.
     const isNcr = layoutType === "FAKTUR_NCR";
+    // Style kotak CUSTOMER INFO: NCR tanpa border, faktur biasa berborder.
+    const customerInfoStyle = isNcr
+        ? "padding: 0; margin-bottom: 8px; width: 50%; line-height: 1.35;"
+        : "border: 1px solid #000; padding: 8px; margin-bottom: 10px; width: 50%; line-height: 1.35;";
     
     const logoUrl = storeSetting?.logoUrl ? (storeSetting.logoUrl.startsWith('http') ? storeSetting.logoUrl : `${storeSetting.logoUrl}`) : null;
     // FAKTUR_NCR: tanpa logo sama sekali — termasuk placeholder kotak "MU"
@@ -412,6 +416,7 @@ export const generateInvoiceHtml = (sale: InvoiceData, storeSetting: StoreSettin
                     .header-box { border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 12px; }
                     .header-box .head-right { flex-shrink: 0; }
                     .title { font-size: 20px; font-weight: bold; margin: 0; }
+                    .customer-info-title { display: block; }
                 </style>
             </head>
             <body>
@@ -438,8 +443,10 @@ export const generateInvoiceHtml = (sale: InvoiceData, storeSetting: StoreSettin
                 ` : ''}
 
                 ${showCustomerInfo ? `
-                <div style="${isNcr ? 'padding: 0; margin-bottom: 8px;' : 'border: 1px solid #000; padding: 8px; margin-bottom: 10px;'} width: 50%; line-height: 1.35;">
-                    <strong style="display:block;">CUSTOMER INFO</strong>
+                <div style="${customerInfoStyle}">
+                    <strong class="customer-info-title">
+                        CUSTOMER INFO
+                    </strong>
                     ${isNcr ? '' : '<div style="border-top:1px solid #000; margin: 3px 0 5px;"></div>'}
                     <table class="no-border" style="margin-bottom: 0;">
                         <tr><td style="width:60px;">Name</td><td>: <b>${escapeHtml(sale.customer?.name || 'Umum')}</b></td></tr>
