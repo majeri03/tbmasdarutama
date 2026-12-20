@@ -26,13 +26,15 @@ export async function flipAllOverdueDebts() {
     // mulai tanggal jatuh temponya sendiri (dueDate < awal hari WITA
     // berikutnya), sama seperti updateOverdueDebts di action.
     const today = witaTomorrowStartUtc(new Date());
-    const where = {
-      dueDate: { lt: today },
-      status: { in: ["UNPAID", "PARTIAL"] },
-    };
     const [customer, supplier] = await Promise.all([
-      prisma.customerDebt.updateMany({ where, data: { status: "OVERDUE" } }),
-      prisma.supplierDebt.updateMany({ where, data: { status: "OVERDUE" } }),
+      prisma.customerDebt.updateMany({
+        where: { dueDate: { lt: today }, status: { in: ["UNPAID", "PARTIAL"] } },
+        data: { status: "OVERDUE" },
+      }),
+      prisma.supplierDebt.updateMany({
+        where: { dueDate: { lt: today }, status: { in: ["UNPAID", "PARTIAL"] } },
+        data: { status: "OVERDUE" },
+      }),
     ]);
     return {
       success: true,
