@@ -3,6 +3,7 @@
 import prisma from "@/lib/prisma";
 import { cache } from "react";
 import { decimalToNumber } from "@/lib/utils";
+import { PUBLIC_STORE_SELECT, pickPublicStore } from "@/lib/pure/public-store";
 
 export const getPublicLandingData = cache(async () => {
   try {
@@ -16,7 +17,10 @@ export const getPublicLandingData = cache(async () => {
         },
       }),
 
-      prisma.storeSetting.findFirst(),
+      // Hanya field publik yang diambil dari database; NPWP, rekening
+      // bank, fee salesman, dan pengaturan internal lain tidak boleh
+      // terkirim ke pengunjung tanpa login.
+      prisma.storeSetting.findFirst({ select: PUBLIC_STORE_SELECT }),
 
       prisma.product.findMany({
         where: {
@@ -81,7 +85,7 @@ export const getPublicLandingData = cache(async () => {
       success: true,
       data: {
         landing: landingPage,
-        store: storeSetting,
+        store: pickPublicStore(storeSetting),
         products: transformedProducts,
       },
     };
