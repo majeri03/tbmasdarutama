@@ -12,6 +12,8 @@ interface CustomerDebtTableProps {
   onView: (debt: CustomerDebtData) => void;
   onPay: (debt: CustomerDebtData) => void;
   onDelete: (debt: CustomerDebtData) => void;
+  // Hapus piutang khusus ADMIN+; KASIR tidak melihat tombolnya.
+  canDeleteCustomerDebt: boolean;
 }
 
 export function CustomerDebtTable({
@@ -19,6 +21,7 @@ export function CustomerDebtTable({
   onView,
   onPay,
   onDelete,
+  canDeleteCustomerDebt,
 }: CustomerDebtTableProps) {
   if (debts.length === 0) {
     return (
@@ -138,7 +141,7 @@ export function CustomerDebtTable({
                         <DollarSign className="w-4 h-4" />
                       </button>
                     )}
-                    {debt.status === "UNPAID" && debt._count?.payments === 0 && (
+                    {canDeleteCustomerDebt && debt.status === "UNPAID" && debt._count?.payments === 0 && (
                       <button
                         onClick={() => onDelete(debt)}
                         className="p-2 text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"

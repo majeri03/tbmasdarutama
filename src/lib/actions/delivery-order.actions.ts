@@ -15,7 +15,7 @@ import {
   CreateDeliveryOrderInput,
   UpdateDeliveryOrderInput,
 } from "@/lib/validations/delivery-order.schema";
-import { requirePermission, type AuthSession } from "../utils/role";
+import { hasPermission, requirePermission, type AuthSession } from "../utils/role";
 import {
   confirmR2File,
   deleteR2FileByUrl,
@@ -894,6 +894,40 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
     }
     const isDeliveredRefresh = from === "DELIVERED" && validated.status === "DELIVERED";
 
+    // Foto bukti yang sudah tersimpan hanya boleh dihapus/diganti oleh
+    // ADMIN+ (DELETE_DELIVERY_PHOTO) — termasuk lewat jalur ubah
+    // status ini, yang menghapus file bukti lama dari R2 bila
+    // proofImage dikirim null/URL lain. Tanpa gerbang ini KASIR bisa
+    // menghilangkan bukti DO yang belum terkirim sambil mengubah
+    // status ke IN_TRANSIT. Menambah bukti pertama kali (belum ada
+    // bukti lama) tetap boleh untuk KASIR.
+    // Catatan tanpa tag bukti dari non-admin tidak ikut menghapus
+    // bukti lama (bukti dipertahankan), supaya ubah status + catatan
+    // oleh kasir tidak tertolak hanya karena catatan polos.
+    const existingProof = resolveProofImage(deliveryOrder.proofImage, deliveryOrder.notes);
+    let nextProofImage: string | null | undefined;
+    if (validated.proofImage !== undefined) {
+      // Cast: tipe zod bertumpu pada enum Prisma (lihat pola yang sama
+      // di customer-debt.actions.ts) — di runtime nilainya string|null.
+      nextProofImage = validated.proofImage as string | null;
+    } else if (validated.notes) {
+      const proofFromNotes = resolveProofImage(undefined, validated.notes as string);
+      nextProofImage =
+        proofFromNotes ??
+        (hasPermission(session, "DELETE_DELIVERY_PHOTO") ? null : existingProof);
+    }
+    if (
+      existingProof &&
+      nextProofImage !== undefined &&
+      nextProofImage !== existingProof &&
+      !hasPermission(session, "DELETE_DELIVERY_PHOTO")
+    ) {
+      return {
+        success: false,
+        error: "Hanya Admin/Superadmin yang dapat menghapus atau mengganti foto bukti pengiriman.",
+      };
+    }
+
     // Penjualan yang dibuat otomatis oleh DO ini (bukan penjualan POS asli).
     // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
     const isAutoSale = deliveryOrder.sale?.origin === "AUTO_DO";
@@ -1054,10 +1088,8 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
           receivedBy: validated.receivedBy,
           receivedDate: validated.receivedDate,
           ...(validated.notes ? { notes: validated.notes } : {}),
-          ...(validated.proofImage !== undefined
-            ? { proofImage: validated.proofImage }
-            : validated.notes
-            ? { proofImage: resolveProofImage(undefined, validated.notes) }
+          ...(nextProofImage !== undefined
+            ? { proofImage: nextProofImage }
             : {}),
         },
         include: {
@@ -1674,7 +1706,17 @@ export async function deleteDeliveryPhoto(
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
-    requirePermission(session, "UPDATE_DELIVERY_STATUS");
+    // Hapus foto bukti khusus ADMIN+ (DELETE_DELIVERY_PHOTO), termasuk
+    // foto DO yang sudah terkirim. Sebelumnya cukup
+    // UPDATE_DELIVERY_STATUS yang dimiliki KASIR, jadi kasir bisa
+    // menghapus bukti pengiriman. KASIR tetap boleh MENAMBAH foto
+    // (addDeliveryPhoto) dan mengubah status ke IN_TRANSIT.
+    if (!hasPermission(session, "DELETE_DELIVERY_PHOTO")) {
+      return {
+        success: false,
+        error: "Hanya Admin/Superadmin yang dapat menghapus foto bukti pengiriman.",
+      };
+    }
 
     const photo = await prisma.deliveryPhoto.findUnique({
       where: { id: photoId },
