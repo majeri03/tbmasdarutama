@@ -21,6 +21,7 @@ import {
 import { pointsEarnedForSale } from "@/lib/pure/points";
 import { creditDueDate } from "@/lib/pure/wita-days";
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
+import { buyPriceForRole } from "@/lib/pure/buy-price-visibility";
 
 // Jumlah produk per halaman POS (LOG-605).
 // Sengaja TIDAK di-export: file ini "use server", dan Next.js hanya
@@ -110,7 +111,8 @@ export async function getPOSProducts(search?: string, categoryId?: string, skip 
       ...product,
       productUnits: product.productUnits.map((pu) => ({
         ...pu,
-        buyPrice: parseFloat(pu.buyPrice.toString()),
+        // Harga beli hanya untuk ADMIN+; kasir menerima 0.
+        buyPrice: buyPriceForRole(session.user.role, pu.buyPrice),
         sellPrice: parseFloat(pu.sellPrice.toString()),
       })),
     }));
@@ -184,7 +186,8 @@ export async function getProductByBarcode(barcode: string) {
       ...product,
       productUnits: product.productUnits.map((pu) => ({
         ...pu,
-        buyPrice: parseFloat(pu.buyPrice.toString()),
+        // Harga beli hanya untuk ADMIN+; kasir menerima 0.
+        buyPrice: buyPriceForRole(session.user.role, pu.buyPrice),
         sellPrice: parseFloat(pu.sellPrice.toString()),
       })),
     };
@@ -545,6 +548,8 @@ export async function createPosTransaction(data: CreateSaleInput) {
         tax: Number(sale.tax),
         saleItems: sale.saleItems.map(item => ({
             ...item,
+            // Snapshot HPP item tidak boleh bocor ke kasir.
+            buyPrice: buyPriceForRole(session.user.role, item.buyPrice),
             unitPrice: Number(item.unitPrice),
             discount: Number(item.discount),
             subtotal: Number(item.subtotal),

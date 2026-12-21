@@ -12,6 +12,7 @@ import {
 } from "@/lib/validations/product.schema";
 import { auth } from "../auth";
 import { requireMinimumRole, requirePermission, type AuthSession } from "@/lib/utils/role";
+import { buyPriceForRole } from "@/lib/pure/buy-price-visibility";
 import {
   confirmR2Files,
   deleteR2FileByUrl,
@@ -378,13 +379,12 @@ export async function getProducts(
       }),
       prisma.product.count({ where }),
     ]);
-    const isKasir = session?.user?.role === "KASIR";
     const serialized = products.map((product) => ({
       ...product,
       productUnits: product.productUnits.map((pu) => ({
         ...pu,
         conversionValue: Number(pu.conversionValue),
-        buyPrice: isKasir ? 0 : Number(pu.buyPrice),
+        buyPrice: buyPriceForRole(session?.user?.role, pu.buyPrice),
         sellPrice: Number(pu.sellPrice),
         unit: {
           id: pu.unit.id,
@@ -459,28 +459,16 @@ export async function getProductById(id: string, externalSession?: AuthSession |
       };
     }
 
-    const isKasir = session?.user?.role === "KASIR";
-
-    // Sanitize data for KASIR
-    const sanitizedProduct = isKasir
-      ? {
-          ...product,
-          productUnits: product.productUnits.map((pu) => ({
-            ...pu,
-            buyPrice: 0, // Hide purchase price
-            conversionValue: Number(pu.conversionValue),
-            sellPrice: Number(pu.sellPrice),
-          })),
-        }
-      : {
-          ...product,
-          productUnits: product.productUnits.map((pu) => ({
-            ...pu,
-            buyPrice: Number(pu.buyPrice),
-            conversionValue: Number(pu.conversionValue),
-            sellPrice: Number(pu.sellPrice),
-          })),
-        };
+    // Harga beli hanya untuk ADMIN+; kasir menerima 0.
+    const sanitizedProduct = {
+      ...product,
+      productUnits: product.productUnits.map((pu) => ({
+        ...pu,
+        buyPrice: buyPriceForRole(session?.user?.role, pu.buyPrice),
+        conversionValue: Number(pu.conversionValue),
+        sellPrice: Number(pu.sellPrice),
+      })),
+    };
     return {
       success: true,
       data: sanitizedProduct,
@@ -815,7 +803,8 @@ export async function getDeletedProducts() {
   const session = await auth();
   try {
     requirePermission(session, "EDIT_PRODUCT");
-    const isKasir = session?.user?.role === "KASIR";
+    // Harga beli hanya untuk ADMIN+ (gerbang EDIT_PRODUCT di atas
+    // sudah ADMIN+, penyaringan ini pengaman kedua).
 
     const products = await prisma.product.findMany({
       where: { deletedAt: { not: null } },
@@ -840,7 +829,7 @@ export async function getDeletedProducts() {
       productUnits: product.productUnits.map((pu) => ({
         ...pu,
         conversionValue: Number(pu.conversionValue),
-        buyPrice: isKasir ? 0 : Number(pu.buyPrice),
+        buyPrice: buyPriceForRole(session?.user?.role, pu.buyPrice),
         sellPrice: Number(pu.sellPrice),
         unit: { id: pu.unit.id, name: pu.unit.name, symbol: "" },
       })),
@@ -923,7 +912,15 @@ export async function getProductsForSelect() {
 
     return {
       success: true,
-      data: products,
+      data: products.map((product: (typeof products)[number]) => ({
+        ...product,
+        productUnits: product.productUnits.map((pu) => ({
+          ...pu,
+          // Harga beli hanya untuk ADMIN+; kasir menerima 0.
+          buyPrice: buyPriceForRole(session?.user?.role, pu.buyPrice),
+          sellPrice: Number(pu.sellPrice),
+        })),
+      })),
     };
   } catch (error) {
     console.error("[GET_PRODUCTS_FOR_SELECT_ERROR]", error);

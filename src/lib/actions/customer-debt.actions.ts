@@ -10,6 +10,7 @@ import { requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession
 import { withUniqueRetry, recordDebtPaymentCash, awardSettledCreditPoints } from "@/lib/utils/stock-units";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { witaTomorrowStartUtc } from "@/lib/pure/wita-days";
+import { buyPriceForRole } from "@/lib/pure/buy-price-visibility";
 
 //GET ALL CUSTOMER DEBTS
 export async function getAllCustomerDebts(filters?: {
@@ -287,6 +288,9 @@ export async function getCustomerDebtById(id: string, externalSession?: AuthSess
         changeAmount: Number(debt.sale.changeAmount),
         saleItems: debt.sale.saleItems.map((item) => ({
           ...item,
+          // Snapshot HPP item tidak boleh bocor ke kasir (kasir
+          // tetap boleh membaca piutang dan item penjualannya).
+          buyPrice: buyPriceForRole(session?.user?.role, item.buyPrice),
           quantity: Number(item.quantity),
           unitPrice: Number(item.unitPrice),
           discount: Number(item.discount),
