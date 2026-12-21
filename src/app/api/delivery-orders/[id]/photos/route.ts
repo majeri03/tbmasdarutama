@@ -87,13 +87,17 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
 /**
  * DELETE /api/delivery-orders/[id]/photos?photoId=xxx
- * Menghapus foto dari DB dan R2 sekaligus
+ * Menghapus foto dari DB dan R2 sekaligus.
+ * Role: ADMIN+ (DELETE_DELIVERY_PHOTO) — KASIR boleh menambah foto
+ * (POST di atas) tapi tidak menghapus foto bukti.
  */
 export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const session = await getAuthenticatedUser();
     if (!session) return unauthorizedResponse();
-    if (!hasPermission(session, "UPDATE_DELIVERY_STATUS")) return forbiddenResponse();
+    if (!hasPermission(session, "DELETE_DELIVERY_PHOTO")) {
+      return forbiddenResponse("Hanya Admin/Superadmin yang dapat menghapus foto bukti pengiriman.");
+    }
 
     const { id } = await context.params;
     const { searchParams } = new URL(request.url);

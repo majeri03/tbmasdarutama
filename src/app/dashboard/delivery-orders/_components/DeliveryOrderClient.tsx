@@ -21,6 +21,7 @@ interface DeliveryOrderClientProps {
     canDeleteDeliveryOrder: boolean;
     canConfirmDeliveryOrder: boolean;
     canCancelDeliveryOrder: boolean;
+    canDeleteDeliveryPhoto: boolean;
 }
 
 export function DeliveryOrderClient({
@@ -28,6 +29,7 @@ export function DeliveryOrderClient({
     canDeleteDeliveryOrder,
     canConfirmDeliveryOrder,
     canCancelDeliveryOrder,
+    canDeleteDeliveryPhoto,
 }: DeliveryOrderClientProps) {
     const [deliveryOrders, setDeliveryOrders] = useState<DeliveryOrderData[]>([]);
     const [filteredOrders, setFilteredOrders] = useState<DeliveryOrderData[]>([]);
@@ -339,6 +341,7 @@ export function DeliveryOrderClient({
                 deliveryOrder={selectedOrder}
                 canConfirmDeliveryOrder={canConfirmDeliveryOrder}
                 canCancelDeliveryOrder={canCancelDeliveryOrder}
+                canDeleteDeliveryPhoto={canDeleteDeliveryPhoto}
                 // FIX WS-H (item 118/120): oper showToast client supaya
                 // toast dari dalam modal benar-benar tampil (useToast()
                 // lokal di modal tidak dirender).

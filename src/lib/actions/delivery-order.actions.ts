@@ -2,6 +2,7 @@
 
 import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
+import { runIdempotentAction } from "@/lib/action-idempotency";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
@@ -14,7 +15,7 @@ import {
   CreateDeliveryOrderInput,
   UpdateDeliveryOrderInput,
 } from "@/lib/validations/delivery-order.schema";
-import { requirePermission, type AuthSession } from "../utils/role";
+import { hasPermission, requirePermission, type AuthSession } from "../utils/role";
 import {
   confirmR2File,
   deleteR2FileByUrl,
@@ -437,7 +438,39 @@ async function generateInvoiceNumber(tx: Prisma.TransactionClient) {
 // Pastikan import PaymentMethod ada di paling atas file
 // import { DeliveryStatus, Prisma, PaymentMethod } from "@prisma/client";
 
-export async function createDeliveryOrder(input: CreateDeliveryOrderInput, externalSession?: AuthSession | null) {
+// Pengaman klik dobel buat surat jalan (terutama DO manual, yang
+// sekaligus membuat invoice otomatis + hutang): kunci idempotency
+// per niat dari klien; kiriman kedua kunci + isi sama di-replay dari
+// snapshot hasil pertama, jadi tidak ada DO/invoice/hutang kembar.
+// DO terikat penjualan tetap dijaga unik saleId seperti sebelumnya.
+// Tanpa kunci, perilaku persis seperti dulu.
+export async function createDeliveryOrder(
+  input: CreateDeliveryOrderInput,
+  externalSession?: AuthSession | null,
+  idempotencyKey?: string | null
+): Promise<Awaited<ReturnType<typeof createDeliveryOrderOnce>>> {
+  const session = await resolveActionSession(externalSession);
+  if (!session?.user) {
+    return { success: false, error: "Unauthorized" };
+  }
+  try {
+    requirePermission(session, "CREATE_DELIVERY_ORDER");
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Gagal membuat surat jalan",
+    };
+  }
+  return runIdempotentAction({
+    key: idempotencyKey,
+    action: "action:delivery-order:create",
+    userId: session.user.id,
+    payload: input,
+    run: () => createDeliveryOrderOnce(input, externalSession),
+  });
+}
+
+async function createDeliveryOrderOnce(input: CreateDeliveryOrderInput, externalSession?: AuthSession | null) {
   try {
     // Sesi dibaca ulang dari header via resolveActionSession —
     // externalSession tidak dipercaya (12 Des 2026, lihat utils/api.ts).
@@ -861,6 +894,40 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
     }
     const isDeliveredRefresh = from === "DELIVERED" && validated.status === "DELIVERED";
 
+    // Foto bukti yang sudah tersimpan hanya boleh dihapus/diganti oleh
+    // ADMIN+ (DELETE_DELIVERY_PHOTO) — termasuk lewat jalur ubah
+    // status ini, yang menghapus file bukti lama dari R2 bila
+    // proofImage dikirim null/URL lain. Tanpa gerbang ini KASIR bisa
+    // menghilangkan bukti DO yang belum terkirim sambil mengubah
+    // status ke IN_TRANSIT. Menambah bukti pertama kali (belum ada
+    // bukti lama) tetap boleh untuk KASIR.
+    // Catatan tanpa tag bukti dari non-admin tidak ikut menghapus
+    // bukti lama (bukti dipertahankan), supaya ubah status + catatan
+    // oleh kasir tidak tertolak hanya karena catatan polos.
+    const existingProof = resolveProofImage(deliveryOrder.proofImage, deliveryOrder.notes);
+    let nextProofImage: string | null | undefined;
+    if (validated.proofImage !== undefined) {
+      // Cast: tipe zod bertumpu pada enum Prisma (lihat pola yang sama
+      // di customer-debt.actions.ts) — di runtime nilainya string|null.
+      nextProofImage = validated.proofImage as string | null;
+    } else if (validated.notes) {
+      const proofFromNotes = resolveProofImage(undefined, validated.notes as string);
+      nextProofImage =
+        proofFromNotes ??
+        (hasPermission(session, "DELETE_DELIVERY_PHOTO") ? null : existingProof);
+    }
+    if (
+      existingProof &&
+      nextProofImage !== undefined &&
+      nextProofImage !== existingProof &&
+      !hasPermission(session, "DELETE_DELIVERY_PHOTO")
+    ) {
+      return {
+        success: false,
+        error: "Hanya Admin/Superadmin yang dapat menghapus atau mengganti foto bukti pengiriman.",
+      };
+    }
+
     // Penjualan yang dibuat otomatis oleh DO ini (bukan penjualan POS asli).
     // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
     const isAutoSale = deliveryOrder.sale?.origin === "AUTO_DO";
@@ -1021,10 +1088,8 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
           receivedBy: validated.receivedBy,
           receivedDate: validated.receivedDate,
           ...(validated.notes ? { notes: validated.notes } : {}),
-          ...(validated.proofImage !== undefined
-            ? { proofImage: validated.proofImage }
-            : validated.notes
-            ? { proofImage: resolveProofImage(undefined, validated.notes) }
+          ...(nextProofImage !== undefined
+            ? { proofImage: nextProofImage }
             : {}),
         },
         include: {
@@ -1641,7 +1706,17 @@ export async function deleteDeliveryPhoto(
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
-    requirePermission(session, "UPDATE_DELIVERY_STATUS");
+    // Hapus foto bukti khusus ADMIN+ (DELETE_DELIVERY_PHOTO), termasuk
+    // foto DO yang sudah terkirim. Sebelumnya cukup
+    // UPDATE_DELIVERY_STATUS yang dimiliki KASIR, jadi kasir bisa
+    // menghapus bukti pengiriman. KASIR tetap boleh MENAMBAH foto
+    // (addDeliveryPhoto) dan mengubah status ke IN_TRANSIT.
+    if (!hasPermission(session, "DELETE_DELIVERY_PHOTO")) {
+      return {
+        success: false,
+        error: "Hanya Admin/Superadmin yang dapat menghapus foto bukti pengiriman.",
+      };
+    }
 
     const photo = await prisma.deliveryPhoto.findUnique({
       where: { id: photoId },

@@ -83,6 +83,13 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     if (body.status === "DELIVERED" && !hasPermission(session, "CONFIRM_DELIVERY_ORDER")) {
       return forbiddenResponse("Hanya Admin/Superadmin yang dapat menandai Surat Jalan diterima.");
     }
+    // Menghapus foto bukti lewat proofImage: null khusus ADMIN+.
+    // Mengganti bukti lama dengan URL lain juga ditolak di action
+    // updateDeliveryStatus (butuh bukti lama dari DB untuk membedakan
+    // tambah bukti pertama vs ganti bukti).
+    if (body.proofImage === null && !hasPermission(session, "DELETE_DELIVERY_PHOTO")) {
+      return forbiddenResponse("Hanya Admin/Superadmin yang dapat menghapus foto bukti pengiriman.");
+    }
 
     const result = await updateDeliveryStatus(
       {

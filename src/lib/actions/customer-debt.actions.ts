@@ -6,11 +6,12 @@ import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { DebtStatus, Prisma } from "@prisma/client";
 import { addPaymentSchema, AddPaymentInput } from "@/lib/validations/customer-debt.schema";
-import { requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession } from "@/lib/utils/role";
+import { hasPermission, requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession } from "@/lib/utils/role";
 import { withUniqueRetry, recordDebtPaymentCash, awardSettledCreditPoints } from "@/lib/utils/stock-units";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { witaTomorrowStartUtc } from "@/lib/pure/wita-days";
 import { flipAllOverdueDebts } from "@/lib/services/overdue-debts.service";
+import { buyPriceForRole } from "@/lib/pure/buy-price-visibility";
 
 //GET ALL CUSTOMER DEBTS
 export async function getAllCustomerDebts(filters?: {
@@ -288,6 +289,9 @@ export async function getCustomerDebtById(id: string, externalSession?: AuthSess
         changeAmount: Number(debt.sale.changeAmount),
         saleItems: debt.sale.saleItems.map((item) => ({
           ...item,
+          // Snapshot HPP item tidak boleh bocor ke kasir (kasir
+          // tetap boleh membaca piutang dan item penjualannya).
+          buyPrice: buyPriceForRole(session?.user?.role, item.buyPrice),
           quantity: Number(item.quantity),
           unitPrice: Number(item.unitPrice),
           discount: Number(item.discount),
@@ -527,9 +531,17 @@ export async function deleteCustomerDebt(id: string, externalSession?: AuthSessi
       return { success: false, error: "Unauthorized" };
     }
 
-    requirePermission(session, "MANAGE_CUSTOMER_DEBTS");
-    if (session.user.role === "KASIR") {
-      return { success: false, error: "Kasir tidak memiliki akses untuk hapus debt" };
+    // Hapus piutang khusus ADMIN+ (DELETE_CUSTOMER_DEBT). KASIR tetap
+    // boleh membaca piutang dan mencatat pembayaran cicilan
+    // (MANAGE_CUSTOMER_DEBTS), tapi tidak menghapus catatannya.
+    // Sebelumnya gerbangnya MANAGE_CUSTOMER_DEBTS (semua role) ditambah
+    // cek string role persis "KASIR" — rapuh dan tidak konsisten dengan
+    // pola hapus lain.
+    if (!hasPermission(session, "DELETE_CUSTOMER_DEBT")) {
+      return {
+        success: false,
+        error: "Hanya Admin/Superadmin yang dapat menghapus piutang customer.",
+      };
     }
 
     const debt = await prisma.customerDebt.findUnique({

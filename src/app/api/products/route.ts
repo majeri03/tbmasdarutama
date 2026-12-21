@@ -9,6 +9,14 @@ import {
 } from "@/lib/utils/api";
 import { getProducts, createProduct } from "@/lib/actions/product.actions";
 import { hasMinimumRole, hasPermission } from "@/lib/utils/role";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotentWebResponse,
+  replayIdempotentWebResponse,
+  releaseIdempotencyReservation,
+} from "@/lib/bot-idempotency";
+import { scopedIdempotencyEndpoint } from "@/lib/action-idempotency";
 
 /**
  * GET /api/products
@@ -65,12 +73,52 @@ export async function POST(request: NextRequest) {
     if (!hasMinimumRole(session, "ADMIN")) return forbiddenResponse();
 
     const body = await request.json();
+
+    // Pengaman klik dobel / retry: kunci idempotency per niat dari
+    // klien (header Idempotency-Key atau field body idempotencyKey),
+    // endpoint dibatasi per pengirim. Kiriman kedua kunci + isi sama
+    // di-replay dari snapshot hasil pertama, handler tidak jalan lagi.
+    const idemKey = getIdempotencyKey(request, body);
+    const idemEndpoint = scopedIdempotencyEndpoint(
+      "/api/products",
+      session.user.id
+    );
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, idemEndpoint, body)
+      : null;
+    if (idem?.kind === "replay") return replayIdempotentWebResponse(idem);
+    if (idem?.kind === "conflict") {
+      return errorResponse(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    }
+    if (idem?.kind === "processing") {
+      return errorResponse(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
+    }
+
     const result = await createProduct(body);
 
     if (!result.success) {
+      if (idemKey) {
+        await releaseIdempotencyReservation(idemKey, idemEndpoint, body);
+      }
       return errorResponse(result.error || "Gagal membuat produk.", 400);
     }
 
+    if (idemKey) {
+      await saveIdempotentWebResponse(
+        idemKey,
+        idemEndpoint,
+        body,
+        201,
+        result.data,
+        result.message
+      );
+    }
     return successResponse(result.data, result.message, 201);
   } catch (error) {
     console.error("[API_PRODUCTS_POST_ERROR]", error);

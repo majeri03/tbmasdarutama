@@ -22,6 +22,7 @@ export default async function DeliveryOrdersPage() {
       canDeleteDeliveryOrder={hasPermission(session, "DELETE_DELIVERY_ORDER")}
       canConfirmDeliveryOrder={hasPermission(session, "CONFIRM_DELIVERY_ORDER")}
       canCancelDeliveryOrder={hasPermission(session, "CANCEL_DELIVERY_ORDER")}
+      canDeleteDeliveryPhoto={hasPermission(session, "DELETE_DELIVERY_PHOTO")}
     />
   );
 }

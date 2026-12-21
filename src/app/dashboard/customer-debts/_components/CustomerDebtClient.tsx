@@ -16,7 +16,13 @@ import {
   updateOverdueDebts,
 } from "@/lib/actions/customer-debt.actions";
 
-export function CustomerDebtClient() {
+interface CustomerDebtClientProps {
+  // Izin dari server component (page.tsx) — hanya untuk menyembunyikan
+  // tombol hapus yang memang ditolak server untuk KASIR.
+  canDeleteCustomerDebt: boolean;
+}
+
+export function CustomerDebtClient({ canDeleteCustomerDebt }: CustomerDebtClientProps) {
   const [debts, setDebts] = useState<CustomerDebtData[]>([]);
   const [stats, setStats] = useState({
     activeDebts: 0,
@@ -178,6 +184,7 @@ export function CustomerDebtClient() {
           onView={handleView}
           onPay={handlePay}
           onDelete={handleDelete}
+          canDeleteCustomerDebt={canDeleteCustomerDebt}
         />
       )}
 
@@ -196,6 +203,7 @@ export function CustomerDebtClient() {
         debtId={selectedDebt?.id || null}
       />
 
+      {canDeleteCustomerDebt && (
       <DeleteDebtDialog
         isOpen={isDeleteOpen}
         onClose={handleCloseDelete}
@@ -203,6 +211,7 @@ export function CustomerDebtClient() {
         debt={selectedDebt}
         notify={showToast}
       />
+      )}
       {/* Toast — B-003/A-005: toast modal (notify) dirender di sini */}
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={hideToast} />

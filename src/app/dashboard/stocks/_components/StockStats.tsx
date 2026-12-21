@@ -10,6 +10,9 @@ import {
 } from "lucide-react";
 
 interface StockStatsProps {
+  // false untuk kasir: kartu nilai modal diganti nilai jual stok
+  // (totalBuyValue dari server pun sudah 0 untuk kasir).
+  canViewBuyValue: boolean;
   totalProducts: number;
   totalBuyValue: number;
   totalSellValue: number;
@@ -20,6 +23,7 @@ interface StockStatsProps {
 }
 
 export function StockStats({
+  canViewBuyValue,
   totalProducts,
   totalBuyValue,
   totalSellValue,
@@ -43,12 +47,19 @@ export function StockStats({
       value: totalProducts.toLocaleString("id-ID"),
       icon: Package,
     },
-    {
-      title: "Nilai Modal Stock",
-      value: formatCurrency(totalBuyValue),
-      icon: DollarSign,
-      subtitle: `Jual: ${formatCurrency(totalSellValue)}`,
-    },
+    canViewBuyValue
+      ? {
+          title: "Nilai Modal Stock",
+          value: formatCurrency(totalBuyValue),
+          icon: DollarSign,
+          subtitle: `Jual: ${formatCurrency(totalSellValue)}`,
+        }
+      : {
+          title: "Nilai Jual Stock",
+          value: formatCurrency(totalSellValue),
+          icon: DollarSign,
+          subtitle: undefined,
+        },
     {
       title: "Stock Masuk (Bulan Ini)",
       value: stockInMonth.toLocaleString("id-ID"),
