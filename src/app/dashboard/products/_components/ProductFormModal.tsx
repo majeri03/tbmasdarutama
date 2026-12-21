@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { X, Loader2, Package, DollarSign, Image as ImageIcon, ChevronRight, ChevronLeft } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,6 +10,7 @@ import { ProductUnitManager } from "./ProductUnitManager";
 import { ProductImageUploader } from "./ProductImageUploader";
 import z from "zod";
 import { useModalChrome } from "@/components/ui/useModalChrome";
+import { resolveIntentKey, type IdempotencyIntent } from "@/lib/pure/idempotency-intent";
 
 interface Category {
   id: string;
@@ -119,6 +120,9 @@ export function ProductFormModal({
 }: ProductFormModalProps) {
   const modalRef = useModalChrome(onClose);
   const [loading, setLoading] = useState(false);
+  // Pengaman klik dobel: guard ref + kunci idempotency per niat.
+  const submittingRef = useRef(false);
+  const intentRef = useRef<IdempotencyIntent | null>(null);
   const [currentStep, setCurrentStep] = useState<FormStep>("basic");
   const [formUnits, setFormUnits] = useState<ProductUnit[]>([]);
   const [formImages, setFormImages] = useState<ProductImage[]>([]);
@@ -219,6 +223,8 @@ export function ProductFormModal({
       return;
     }
 
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
 
     try {
@@ -235,12 +241,14 @@ export function ProductFormModal({
         images: formImages,
       };
 
+      intentRef.current = resolveIntentKey(intentRef.current, payload);
       const result =
         mode === "create"
-          ? await createProduct(payload)
+          ? await createProduct(payload, { idempotencyKey: intentRef.current.key })
           : await updateProduct(product!.id, payload as unknown as UpdateProductInput);
 
       if (result.success) {
+        intentRef.current = null;
         onSuccess(result.message!);
         onClose();
       } else {
@@ -250,6 +258,7 @@ export function ProductFormModal({
       console.error("Submit error:", error);
       onError("Terjadi kesalahan. Silakan coba lagi.");
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };

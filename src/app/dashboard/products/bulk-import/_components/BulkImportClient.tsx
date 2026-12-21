@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { resolveIntentKey, type IdempotencyIntent } from "@/lib/pure/idempotency-intent";
 
 interface Category { id: string; name: string; }
 interface SubCategory { id: string; name: string; categoryId: string; }
@@ -472,13 +473,19 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
     }
   };
 
+  // Pengaman klik dobel: guard ref + kunci idempotency per niat.
+  const savingRef = useRef(false);
+  const intentRef = useRef<IdempotencyIntent | null>(null);
+
   const handleSaveAll = async () => {
+    if (savingRef.current) return;
     const validRows = rows.filter((r) => r.name && r.categoryId && r.unitId);
     if (validRows.length === 0) {
       setPageError("Minimal 1 produk harus diisi lengkap (nama, kategori, satuan)");
       return;
     }
 
+    savingRef.current = true;
     setIsSaving(true);
     setSaveResults(null);
 
@@ -498,13 +505,21 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
         images: r.imageUrl ? [{ imageUrl: r.imageUrl, isPrimary: true }] : [],
       }));
 
+      intentRef.current = resolveIntentKey(intentRef.current, payload);
       const res = await fetch("/api/products/bulk", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": intentRef.current.key,
+        },
         body: JSON.stringify({ products: payload }),
       });
 
       const data = await res.json();
+      // Kunci SENGAJA tidak dibersihkan sesudah sukses: form bulk
+      // tetap terbuka dengan baris yang sama, jadi klik Simpan lagi
+      // harus di-replay server, bukan membuat batch kembar. Kunci
+      // baru otomatis dibuat begitu isi baris berubah.
       setSaveResults(data.results || []);
 
       if (data.results) {
@@ -525,6 +540,7 @@ export function BulkImportClient({ categories, subCategories, suppliers, units }
     } catch (err) {
       setPageError("Terjadi kesalahan. Coba lagi.");
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };

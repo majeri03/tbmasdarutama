@@ -5,6 +5,13 @@ import { hasPermission } from "@/lib/utils/role";
 import prisma from "@/lib/prisma";
 import { confirmR2Files } from "@/lib/utils/r2-tracking";
 import { revalidatePath } from "next/cache";
+import {
+  getIdempotencyKey,
+  checkIdempotency,
+  saveIdempotency,
+  releaseIdempotencyReservation,
+} from "@/lib/bot-idempotency";
+import { scopedIdempotencyEndpoint } from "@/lib/action-idempotency";
 
 interface BulkProductItem {
   name: string;
@@ -29,6 +36,10 @@ interface BulkProductItem {
 }
 
 export async function POST(request: NextRequest) {
+  // Di luar try supaya catch bisa melepas reservasi idempotency.
+  let idemKey: string | null = null;
+  let idemEndpoint = "";
+  let idemBody: unknown = null;
   try {
     const session = await getAuthenticatedUser();
     if (!session) return unauthorizedResponse();
@@ -45,6 +56,35 @@ export async function POST(request: NextRequest) {
 
     if (products.length > 100) {
       return errorResponse("Maksimal 100 produk sekaligus", 400);
+    }
+
+    // Pengaman klik dobel bulk: kunci idempotency per niat dari klien
+    // (header Idempotency-Key atau field body idempotencyKey), endpoint
+    // dibatasi per pengirim. Kiriman kedua kunci + isi sama di-replay
+    // dari snapshot hasil pertama — batch tidak dibuat dua kali.
+    idemKey = getIdempotencyKey(request, body);
+    idemBody = body;
+    idemEndpoint = scopedIdempotencyEndpoint(
+      "/api/products/bulk",
+      session.user.id
+    );
+    const idem = idemKey
+      ? await checkIdempotency(idemKey, idemEndpoint, body)
+      : null;
+    if (idem?.kind === "replay") {
+      return NextResponse.json(idem.body, { status: idem.status });
+    }
+    if (idem?.kind === "conflict") {
+      return errorResponse(
+        "Idempotency-Key ini sudah dipakai dengan isi permintaan yang berbeda.",
+        409
+      );
+    }
+    if (idem?.kind === "processing") {
+      return errorResponse(
+        "Permintaan dengan kunci ini sedang diproses. Coba lagi sebentar lagi.",
+        409
+      );
     }
 
     // PENTEST FIX (22 Nov 2026, M26): bulk ATOMIK — semua produk disimpan
@@ -102,6 +142,20 @@ export async function POST(request: NextRequest) {
       return out;
     });
 
+    const results = created.map((c) => ({ success: true, name: c.name, code: c.code }));
+    const responseBody = {
+      success: true,
+      message: `${results.length} produk berhasil disimpan`,
+      results,
+      summary: { total: products.length, success: results.length, failed: 0 },
+    };
+    // Snapshot disimpan tepat sesudah transaksi commit: kalau langkah
+    // sesudah ini (konfirmasi gambar/revalidate) gagal, retry tetap
+    // di-replay dan tidak membuat batch kedua.
+    if (idemKey) {
+      await saveIdempotency(idemKey, idemEndpoint, body, 200, responseBody);
+    }
+
     // Transaksi sudah commit: konfirmasi gambar R2 + revalidate sekali.
     for (const item of created) {
       if (item.images.length > 0) {
@@ -114,17 +168,16 @@ export async function POST(request: NextRequest) {
     }
     revalidatePath("/dashboard/products");
 
-    const results = created.map((c) => ({ success: true, name: c.name, code: c.code }));
-
-    return NextResponse.json({
-      success: true,
-      message: `${results.length} produk berhasil disimpan`,
-      results,
-      summary: { total: products.length, success: results.length, failed: 0 },
-    });
+    return NextResponse.json(responseBody);
   } catch (err) {
     const error = err as Error;
     console.error("[BULK_PRODUCT_ERROR]", error);
+    // Transaksi batal = tidak ada produk tersimpan; lepas reservasi
+    // supaya retry kunci + isi yang sama tidak terkunci 5 menit.
+    // (Snapshot yang sudah tersimpan tidak pernah dihapus di sini.)
+    if (idemKey) {
+      await releaseIdempotencyReservation(idemKey, idemEndpoint, idemBody);
+    }
     // Kegagalan bisnis (validasi / duplikat / FK): pesannya aman.
     if (error.message?.startsWith("BULK_FAIL:")) {
       const detail = error.message.slice("BULK_FAIL:".length);
