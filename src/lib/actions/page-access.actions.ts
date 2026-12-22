@@ -9,8 +9,12 @@ import { PAGE_KEYS } from "@/lib/constants/page-access";
 
 /**
  * Initializes the default PageAccess matrix if it doesn't exist.
+ * Sengaja TIDAK diekspor: fungsi yang diekspor dari file "use server"
+ * menjadi endpoint publik, dan seed ini tidak boleh bisa dipicu
+ * klien tanpa login. Hanya dipanggil dari dalam file ini setelah
+ * sesi pemanggil terverifikasi.
  */
-export async function initializePageAccess() {
+async function initializePageAccess() {
   try {
     const count = await prisma.pageAccess.count();
     if (count > 0) return;
@@ -108,9 +112,17 @@ export async function updatePageAccess(pageKey: string, role: Role, enabled: boo
 
 /**
  * Returns allowed page keys for the current user's role.
+ * Role dibaca dari sesi terverifikasi server, BUKAN parameter:
+ * dulu fungsi ini menerima role dari pemanggil, sehingga klien tanpa
+ * login bisa meminta daftar halaman role mana pun (termasuk
+ * SUPER_ADMIN) langsung ke server action. Argumen tambahan dari
+ * klien sekarang diabaikan; tanpa sesi hasilnya daftar kosong.
  */
-export async function getAllowedPagesForRole(role: Role): Promise<string[]> {
+export async function getAllowedPagesForRole(): Promise<string[]> {
   try {
+    const session = await resolveActionSession();
+    if (!session?.user) return [];
+    const role = (session.user.role || "") as Role;
     const normalizedRole = (role as string || "").toUpperCase().replace(/[\s-]+/g, "_");
     if (normalizedRole === "SUPER_ADMIN") {
       // Superadmin has absolute access to all pages
@@ -121,7 +133,7 @@ export async function getAllowedPagesForRole(role: Role): Promise<string[]> {
 
     const allowed = await prisma.pageAccess.findMany({
       where: {
-        role,
+        role: normalizedRole as Role,
         enabled: true,
       },
       select: {

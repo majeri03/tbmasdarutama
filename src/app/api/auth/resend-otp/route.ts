@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
 import { successResponse, errorResponse } from "@/lib/utils/api";
-import { resendVerificationOtp } from "@/lib/actions/email-verification.actions";
+import { resendVerificationOtpCore } from "@/lib/services/email-verification-core";
 
-// APK OTP (24 Nov 2026): route tipis REST di atas server action web
-// resendVerificationOtp (23 Nov 2026). TIDAK ada skema OTP baru:
+// APK OTP (24 Nov 2026): route tipis REST di atas inti OTP
+// resendVerificationOtpCore (services/email-verification-core.ts).
+// TIDAK ada skema OTP baru:
 // kode 6 digit, hash SHA-256, kedaluwarsa 15 menit — sama seperti web.
-// Rate limit kirim ulang tetap di dalam action: 1x/menit dan 5x/jam
+// Rate limit kirim ulang tetap di dalam fungsi inti: 1x/menit dan 5x/jam
 // per email. Route ini PUBLIK (tanpa login), sama seperti halaman web
 // /verify-email.
 // SECURITY: jawaban sukses sengaja generik (pesan yang sama untuk email
@@ -25,9 +26,10 @@ export async function POST(request: NextRequest) {
       return errorResponse("Email wajib diisi.", 400);
     }
 
-    const result = await resendVerificationOtp(email, undefined, {
-      // FIX AUDIT (9 Des 2026, LOG-301): lihat verify-email/route.ts —
-      // APK tidak mengirim token Turnstile.
+    const result = await resendVerificationOtpCore(email, undefined, {
+      // Lihat verify-email/route.ts — APK tidak mengirim token
+      // Turnstile; skipTurnstile hanya diisi dari server di sini,
+      // klien tidak bisa mengirim parameter ini sendiri.
       skipTurnstile: true,
     });
 
