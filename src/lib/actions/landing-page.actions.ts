@@ -6,9 +6,13 @@ import { landingPageSchema } from "@/lib/validations/landing-page.schema";
 import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/utils/role";
 import { confirmR2File, deleteR2FileByUrl } from "@/lib/utils/r2-tracking";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 export async function getLandingPageSettings() {
   const session = await auth();
 requirePermission(session, "VIEW_SETTINGS");
+  // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+  const pageDenied = await checkPageAccessDenied("reports_settings");
+  if (pageDenied) return pageDenied;
   try {
     const settings = await prisma.landingPageSetting.findFirst({
       include: {

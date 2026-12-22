@@ -1,6 +1,7 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 import prisma from "@/lib/prisma";
 import { generateSearchQuery } from "@/lib/utils/pos-helpers";
 import { PaymentMethod, Prisma, SaleStatus } from "@prisma/client";
@@ -47,6 +48,9 @@ export async function getPOSProducts(search?: string, categoryId?: string, skip 
       };
     }
     requirePermission(session, "ACCESS_POS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("pos");
+    if (pageDenied) return pageDenied;
 
     //Proper typing
     const where: Prisma.ProductWhereInput = {
@@ -149,6 +153,9 @@ export async function getProductByBarcode(barcode: string) {
       };
     }
     requirePermission(session, "ACCESS_POS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("pos");
+    if (pageDenied) return pageDenied;
     const query = barcode.trim();
     const product = await prisma.product.findFirst({
       where: {
@@ -218,6 +225,9 @@ export async function getPOSCustomers(search?: string) {
       };
     }
     requirePermission(session, "ACCESS_POS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("pos");
+    if (pageDenied) return pageDenied;
 
     // pastikan SATU customer
     // Umum selalu ada supaya POS bisa auto-select untuk penjualan cepat.
@@ -315,6 +325,9 @@ async function createPosTransactionOnce(data: CreateSaleInput) {
     const session = await auth();
     if (!session?.user) return { success: false, error: "Unauthorized" };
     requirePermission(session, "ACCESS_POS");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("pos");
+    if (pageDenied) return pageDenied;
 
     const validated = createSaleSchema.parse(data);
 

@@ -1,0 +1,131 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+// Penegakan matriks Akses Halaman di server: halaman yang dimatikan
+// SUPER_ADMIN untuk suatu role harus tertutup juga di action/API,
+// bukan hanya disembunyikan PageGuard. Sesi web dibaca dari auth()
+// (cookie NextAuth); tanpa sesi web (bot/APK Bearer) helper tidak
+// mengubah perilaku — gerbang jalur itu sendiri yang menentukan.
+
+const authMock = vi.fn();
+const findUniqueMock = vi.fn();
+const countMock = vi.fn();
+
+vi.mock("@/lib/auth", () => ({ auth: (...args: unknown[]) => authMock(...args) }));
+vi.mock("@/lib/prisma", () => ({
+  default: {
+    pageAccess: {
+      findUnique: (...args: unknown[]) => findUniqueMock(...args),
+      count: (...args: unknown[]) => countMock(...args),
+    },
+  },
+}));
+
+import {
+  decidePageAccess,
+  isPageAccessAllowedForWeb,
+  checkPageAccessDenied,
+} from "@/lib/page-access-server";
+
+function sessionAs(role: string) {
+  return { user: { id: "u1", email: "tes@toko.id", name: "Tes", role } };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("decidePageAccess (keputusan murni)", () => {
+  it("SUPER_ADMIN selalu lolos, walau barisnya mati / tidak ada", () => {
+    expect(decidePageAccess("SUPER_ADMIN", false, true)).toBe(true);
+    expect(decidePageAccess("SUPER_ADMIN", null, true)).toBe(true);
+    expect(decidePageAccess("super admin", false, true)).toBe(true);
+  });
+
+  it("baris enabled menentukan untuk ADMIN/KASIR", () => {
+    expect(decidePageAccess("KASIR", true, true)).toBe(true);
+    expect(decidePageAccess("KASIR", false, true)).toBe(false);
+    expect(decidePageAccess("ADMIN", false, true)).toBe(false);
+  });
+
+  it("baris tidak ada + matriks sudah terinisialisasi = tertutup (sama seperti PageGuard)", () => {
+    expect(decidePageAccess("KASIR", null, true)).toBe(false);
+  });
+
+  it("matriks belum terinisialisasi = perilaku lama (diizinkan sebatas gerbang role)", () => {
+    expect(decidePageAccess("KASIR", null, false)).toBe(true);
+    expect(decidePageAccess("ADMIN", null, false)).toBe(true);
+  });
+});
+
+describe("isPageAccessAllowedForWeb", () => {
+  it("pos dimatikan untuk KASIR -> ditolak", async () => {
+    authMock.mockResolvedValue(sessionAs("KASIR"));
+    findUniqueMock.mockResolvedValue({ enabled: false });
+    await expect(isPageAccessAllowedForWeb("pos")).resolves.toBe(false);
+    expect(findUniqueMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { pageKey_role: { pageKey: "pos", role: "KASIR" } },
+      })
+    );
+  });
+
+  it("pos menyala untuk KASIR (default) -> diizinkan, hak baca kasir tidak berubah", async () => {
+    authMock.mockResolvedValue(sessionAs("KASIR"));
+    findUniqueMock.mockResolvedValue({ enabled: true });
+    await expect(isPageAccessAllowedForWeb("pos")).resolves.toBe(true);
+  });
+
+  it("reports_settings dimatikan untuk ADMIN -> ditolak", async () => {
+    authMock.mockResolvedValue(sessionAs("ADMIN"));
+    findUniqueMock.mockResolvedValue({ enabled: false });
+    await expect(isPageAccessAllowedForWeb("reports_settings")).resolves.toBe(false);
+  });
+
+  it("SUPER_ADMIN tidak pernah terkunci dan tidak perlu query matriks", async () => {
+    authMock.mockResolvedValue(sessionAs("SUPER_ADMIN"));
+    await expect(isPageAccessAllowedForWeb("po")).resolves.toBe(true);
+    expect(findUniqueMock).not.toHaveBeenCalled();
+  });
+
+  it("tanpa sesi web (bot/APK Bearer) -> tidak diubah helper ini", async () => {
+    authMock.mockResolvedValue(null);
+    await expect(isPageAccessAllowedForWeb("stock_opname")).resolves.toBe(true);
+    expect(findUniqueMock).not.toHaveBeenCalled();
+  });
+
+  it("tabel matriks kosong -> perilaku lama dipertahankan", async () => {
+    authMock.mockResolvedValue(sessionAs("KASIR"));
+    findUniqueMock.mockResolvedValue(null);
+    countMock.mockResolvedValue(0);
+    await expect(isPageAccessAllowedForWeb("pos")).resolves.toBe(true);
+  });
+
+  it("baris tidak ada tapi matriks sudah ada isinya -> tertutup", async () => {
+    authMock.mockResolvedValue(sessionAs("ADMIN"));
+    findUniqueMock.mockResolvedValue(null);
+    countMock.mockResolvedValue(10);
+    await expect(isPageAccessAllowedForWeb("invoice_layout")).resolves.toBe(false);
+  });
+
+  it("DB error -> fail-closed (ditolak), bukan diam-diam dibuka", async () => {
+    authMock.mockResolvedValue(sessionAs("ADMIN"));
+    findUniqueMock.mockRejectedValue(new Error("db down"));
+    await expect(isPageAccessAllowedForWeb("po")).resolves.toBe(false);
+  });
+});
+
+describe("checkPageAccessDenied (bentuk penolakan action)", () => {
+  it("halaman tertutup -> objek { success: false, error }", async () => {
+    authMock.mockResolvedValue(sessionAs("KASIR"));
+    findUniqueMock.mockResolvedValue({ enabled: false });
+    const denied = await checkPageAccessDenied("pos");
+    expect(denied?.success).toBe(false);
+    expect(denied?.error).toContain("Superadmin");
+  });
+
+  it("halaman terbuka -> null (action lanjut seperti biasa)", async () => {
+    authMock.mockResolvedValue(sessionAs("ADMIN"));
+    findUniqueMock.mockResolvedValue({ enabled: true });
+    await expect(checkPageAccessDenied("po")).resolves.toBeNull();
+  });
+});

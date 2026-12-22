@@ -16,6 +16,7 @@ import {
 import { Prisma, PurchaseStatus, MovementType } from "@prisma/client";
 import { creditDueDate } from "@/lib/pure/wita-days";
 import { requirePermission, type AuthSession } from "../utils/role";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 import {
   loadUnitNames,
   primaryQuantityOrThrow,
@@ -153,6 +154,9 @@ export async function getPurchaseProducts() {
       };
     }
     requirePermission(session, "VIEW_PURCHASES");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("po");
+    if (pageDenied) return pageDenied;
 
     const products = await prisma.product.findMany({
       where: {
@@ -225,6 +229,9 @@ export async function createPurchase(input: CreatePurchaseInput, externalSession
       };
     }
     requirePermission(session, "CREATE_PURCHASE");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("po");
+    if (pageDenied) return pageDenied;
     const validated = createPurchaseSchema.parse(input);
 
     // FIX PENTEST (22 Nov 2026, M25): validasi referensi supplier/produk/unit.
@@ -369,6 +376,9 @@ export async function getAllPurchases(
     // FIX PENTEST (22 Nov 2026, L27): requirePermission dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
     requirePermission(session, "VIEW_PURCHASES");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("po");
+    if (pageDenied) return pageDenied;
     const page = filters?.page || 1;
     const limit = filters?.limit || 10;
     const skip = (page - 1) * limit;
@@ -492,6 +502,9 @@ export async function getPurchaseById(id: string, externalSession?: AuthSession 
     // FIX PENTEST (22 Nov 2026, L27): requirePermission dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
     requirePermission(session, "VIEW_PURCHASES");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("po");
+    if (pageDenied) return pageDenied;
     const purchase = await prisma.purchase.findUnique({
       where: { id },
       include: {
@@ -577,6 +590,9 @@ export async function receivePurchase(input: ReceivePurchaseInput, externalSessi
       };
     }
     requirePermission(session, "RECEIVE_PURCHASE");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("po");
+    if (pageDenied) return pageDenied;
     const validated = receivePurchaseSchema.parse(input);
 
     // Get purchase with items
@@ -717,6 +733,9 @@ export async function updatePurchase(input: UpdatePurchaseInput, externalSession
       };
     }
     requirePermission(session, "EDIT_PURCHASE");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("po");
+    if (pageDenied) return pageDenied;
     const validated = updatePurchaseSchema.parse(input);
     // FIX AUDIT (9 Des 2026, LOG-204): userId untuk adjustPurchaseCashMovement
     // di bawah — pola yang sama seperti createPurchase (FIX BUILD 22 Nov 2026,
@@ -901,6 +920,9 @@ export async function deletePurchase(id: string, externalSession?: AuthSession |
       };
     }
     requirePermission(session, "DELETE_PURCHASE");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("po");
+    if (pageDenied) return pageDenied;
     // Check if purchase exists
     const purchase = await prisma.purchase.findUnique({
       where: { id },
@@ -993,6 +1015,9 @@ export async function getPurchaseStatistics() {
     // FIX PENTEST (22 Nov 2026, L27): requirePermission dipindah ke DALAM
     // try supaya kegagalan auth tidak lolos sebagai 500 generik.
     requirePermission(session, "VIEW_PURCHASES");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("po");
+    if (pageDenied) return pageDenied;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
