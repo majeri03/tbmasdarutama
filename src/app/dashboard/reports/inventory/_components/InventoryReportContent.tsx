@@ -3,6 +3,8 @@ import ReportFooter from "../../_components/ReportFooter";
 import ReportSummary, { ReportSectionTitle } from "../../_components/ReportSummary";
 import type { ReportStoreInfo } from "../../_components/report-types";
 import { formatCurrency } from "@/lib/utils/pdf-helpers";
+import { ReportRowsNotice } from "../../_components/ReportPagination";
+import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 
 interface ProductData {
   id: string;
@@ -36,11 +38,13 @@ interface InventoryReportContentProps {
     products: ProductData[];
     summary: InventorySummary;
     store?: ReportStoreInfo | null;
+    pagination?: ReportPaginationInfo;
   };
 }
 
 export default function InventoryReportContent({ data }: InventoryReportContentProps) {
-  const { products, summary, store } = data;
+  const { products, summary, store, pagination } = data;
+  const rowOffset = pagination ? (pagination.page - 1) * pagination.pageSize : 0;
 
   return (
     <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-[#111111]">
@@ -69,6 +73,8 @@ export default function InventoryReportContent({ data }: InventoryReportContentP
         }))}
       />
 
+      <ReportRowsNotice pagination={pagination} shown={products.length} label="produk" />
+
       {/* Products Table */}
       <div className="overflow-x-auto">
         <ReportSectionTitle>Detail Stok Produk</ReportSectionTitle>
@@ -96,7 +102,7 @@ export default function InventoryReportContent({ data }: InventoryReportContentP
 
               return (
                 <tr key={product.id} className="border-b border-white/10 print:border-gray-200 even:bg-white/[0.04] print:even:bg-[#FAFAFA]">
-                  <td className="px-3 py-2">{index + 1}</td>
+                  <td className="px-3 py-2">{rowOffset + index + 1}</td>
                   <td className="px-3 py-2 font-mono text-xs">{product.code}</td>
                   <td className="px-3 py-2">{product.name}</td>
                   <td className="px-3 py-2 text-xs">{product.category?.name ?? "—"}</td>

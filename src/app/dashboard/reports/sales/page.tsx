@@ -5,6 +5,8 @@ import ReportLayout from "../_components/ReportLayout";
 import DateRangeFilter from "../_components/DateRangeFilter";
 import ReportDownloadButton from "../_components/ReportDownloadButton";
 import SalesReportContent from "./_components/SalesReportContent";
+import ReportPagination from "../_components/ReportPagination";
+import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 import { getSalesReport } from "@/lib/actions/report.actions";
 import type { ReportStoreInfo } from "../_components/report-types";
 import { startOfMonth, endOfMonth, format } from "date-fns";
@@ -32,6 +34,7 @@ interface SalesReportData {
     sales: SaleData[];
     summary: SalesSummary;
     store?: ReportStoreInfo | null;
+    pagination?: ReportPaginationInfo;
 }
 
 export default function SalesReportPage() {
@@ -44,13 +47,15 @@ export default function SalesReportPage() {
     const [dateFrom, setDateFrom] = useState(format(startOfMonth(today), "yyyy-MM-dd"));
     const [dateTo, setDateTo] = useState(format(endOfMonth(today), "yyyy-MM-dd"));
 
-    const handleGenerateReport = async () => {
+    const handleGenerateReport = async (page: number = 1) => {
         setIsLoading(true);
         setError(null);
         try {
             const result = await getSalesReport({
                 dateFrom: new Date(dateFrom),
                 dateTo: new Date(dateTo),
+                page,
+                limit: 50,
             });
 
             if (result.success && result.data) {
@@ -93,7 +98,7 @@ export default function SalesReportPage() {
                     dateTo={dateTo}
                     onDateFromChange={setDateFrom}
                     onDateToChange={setDateTo}
-                    onApply={handleGenerateReport}
+                    onApply={() => handleGenerateReport(1)}
                 />
             }
             onPrint={reportData ? handlePrint : undefined}
@@ -121,6 +126,13 @@ export default function SalesReportPage() {
                     <div ref={printRef}>
                         <SalesReportContent data={reportData} dateFrom={dateFrom} dateTo={dateTo} />
                     </div>
+                    <ReportPagination
+                        pagination={reportData.pagination}
+                        shown={reportData.sales.length}
+                        label="transaksi"
+                        disabled={isLoading}
+                        onPageChange={(page) => handleGenerateReport(page)}
+                    />
                 </>
             ) : (
                 <div className="text-center py-12">

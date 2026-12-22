@@ -3,6 +3,8 @@ import ReportFooter from "../../_components/ReportFooter";
 import ReportSummary, { ReportSectionTitle } from "../../_components/ReportSummary";
 import type { ReportStoreInfo } from "../../_components/report-types";
 import { formatCurrency } from "@/lib/utils/pdf-helpers";
+import { ReportRowsNotice } from "../../_components/ReportPagination";
+import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 
 interface ProductUnit {
   buyPrice: number;
@@ -31,11 +33,16 @@ interface ProductsReportContentProps {
   data: {
     products: ProductData[];
     store?: ReportStoreInfo | null;
+    pagination?: ReportPaginationInfo;
   };
 }
 
 export default function ProductsReportContent({ data }: ProductsReportContentProps) {
-  const { products, store } = data;
+  const { products, store, pagination } = data;
+  // Total produk = seluruh katalog aktif, bukan isi halaman ini.
+  // Dulu products.length (maks 50) sehingga header menulis
+  // "Total Produk: 50" padahal katalognya 109.
+  const totalProducts = pagination?.total ?? products.length;
 
   return (
     <div id="print-content" className="bg-[#1C1917] print:bg-white p-8 min-h-[297mm] text-stone-100 print:text-[#111111]">
@@ -48,8 +55,10 @@ export default function ProductsReportContent({ data }: ProductsReportContentPro
 
       <ReportSummary
         title="Ringkasan"
-        items={[{ label: "Total Produk", value: String(products.length) }]}
+        items={[{ label: "Total Produk", value: String(totalProducts) }]}
       />
+
+      <ReportRowsNotice pagination={pagination} shown={products.length} label="produk" />
 
       {/* Products Grid */}
       <ReportSectionTitle>Produk</ReportSectionTitle>

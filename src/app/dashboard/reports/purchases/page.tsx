@@ -5,6 +5,8 @@ import ReportLayout from "../_components/ReportLayout";
 import DateRangeFilter from "../_components/DateRangeFilter";
 import ReportDownloadButton from "../_components/ReportDownloadButton";
 import PurchasesReportContent from "./_components/PurchasesReportContent";
+import ReportPagination from "../_components/ReportPagination";
+import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 import { getPurchasesReport } from "@/lib/actions/report.actions";
 import type { ReportStoreInfo } from "../_components/report-types";
 import { startOfMonth, endOfMonth, format } from "date-fns";
@@ -33,6 +35,7 @@ interface PurchasesReportData {
   purchases: PurchaseData[];
   summary: PurchasesSummary;
   store?: ReportStoreInfo | null;
+  pagination?: ReportPaginationInfo;
 }
 export default function PurchasesReportPage() {
   const printRef = useRef<HTMLDivElement>(null);
@@ -43,13 +46,15 @@ export default function PurchasesReportPage() {
   const [dateFrom, setDateFrom] = useState(format(startOfMonth(today), "yyyy-MM-dd"));
   const [dateTo, setDateTo] = useState(format(endOfMonth(today), "yyyy-MM-dd"));
 
-  const handleGenerateReport = async () => {
+  const handleGenerateReport = async (page: number = 1) => {
     setIsLoading(true);
     setError(null);
     try {
       const result = await getPurchasesReport({
         dateFrom: new Date(dateFrom),
         dateTo: new Date(dateTo),
+        page,
+        limit: 50,
       });
 
       if (result.success && result.data) {
@@ -86,7 +91,7 @@ export default function PurchasesReportPage() {
           dateTo={dateTo}
           onDateFromChange={setDateFrom}
           onDateToChange={setDateTo}
-          onApply={handleGenerateReport}
+          onApply={() => handleGenerateReport(1)}
         />
       }
       onPrint={reportData ? handlePrint : undefined}
@@ -112,6 +117,13 @@ export default function PurchasesReportPage() {
           <div ref={printRef}>
             <PurchasesReportContent data={reportData} dateFrom={dateFrom} dateTo={dateTo} />
           </div>
+          <ReportPagination
+            pagination={reportData.pagination}
+            shown={reportData.purchases.length}
+            label="pembelian"
+            disabled={isLoading}
+            onPageChange={(page) => handleGenerateReport(page)}
+          />
         </>
       ) : (
         <div className="text-center py-12">
