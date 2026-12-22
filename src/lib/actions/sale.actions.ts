@@ -11,6 +11,7 @@ import {
   type SaleFilterInput,
 } from "@/lib/validations/sale.schema";
 import { revalidatePath } from "next/cache";
+import { runIdempotentAction } from "@/lib/action-idempotency";
 import { PaymentMethod, SaleStatus, Prisma } from "@prisma/client";
 import { SaleFilters } from "@/types/sale";
 import { requirePermission, type AuthSession } from "../utils/role";
@@ -141,7 +142,38 @@ async function generateInvoiceNumber(): Promise<string> {
   );
 }
 
-export async function createSale(data: CreateSaleInput, externalSession?: AuthSession | null) {
+// Pengaman klik dobel form penjualan manual: kunci idempotency per
+// niat dari klien; kiriman kedua kunci + isi sama di-replay dari
+// snapshot hasil pertama. Route /api/sales sudah punya dedupe sendiri
+// dan tidak mengoper kunci ke sini, jadi tidak dobel pengaman.
+// Tanpa kunci, perilaku persis seperti dulu.
+export async function createSale(
+  data: CreateSaleInput,
+  externalSession?: AuthSession | null,
+  idempotencyKey?: string | null
+): Promise<Awaited<ReturnType<typeof createSaleOnce>>> {
+  const session = await resolveActionSession(externalSession);
+  try {
+    requirePermission(session, "CREATE_SALE");
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Gagal menyimpan transaksi",
+    };
+  }
+  if (!session?.user?.id) {
+    return { success: false, error: "Unauthorized. Please login first." };
+  }
+  return runIdempotentAction({
+    key: idempotencyKey,
+    action: "action:sale:create",
+    userId: session.user.id,
+    payload: data,
+    run: () => createSaleOnce(data, externalSession),
+  });
+}
+
+async function createSaleOnce(data: CreateSaleInput, externalSession?: AuthSession | null) {
   try {
     // Sesi dibaca ulang dari header (cookie NextAuth / Bearer mobile)
     // via resolveActionSession — externalSession tidak dipercaya

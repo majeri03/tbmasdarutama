@@ -2,14 +2,14 @@ import { NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { getAuthenticatedUser, successResponse, errorResponse } from "@/lib/utils/api";
 import { NotificationService } from "@/lib/services/notification.service";
-import { updateAllOverdueDebts } from "@/lib/actions/customer-debt.actions";
+import { flipAllOverdueDebts } from "@/lib/services/overdue-debts.service";
 import {
   isRateLimited,
   recordRateLimitHit,
 } from "@/lib/utils/rate-limit";
 
 // SECURITY FIX (22 Nov 2026, pentest L13 API): rate limit pemicu cron —
-// tiap panggilan menjalankan updateAllOverdueDebts + cek stok rendah
+// tiap panggilan menjalankan flipAllOverdueDebts + cek stok rendah
 // (beban DB penuh) walau dedup 24 jam membatasi push ganda. 30x/jam
 // per pemanggil (cron atau admin) sudah sangat longgar untuk cron harian.
 const CHECK_OVERDUE_WINDOW_MS = 60 * 60 * 1000;
@@ -113,10 +113,11 @@ async function handler(request: NextRequest) {
     try {
       // QA FIX (M-18, Nov 2026): sebelum mengirim notifikasi, balik dulu status
       // hutang yang sudah lewat jatuh tempo jadi OVERDUE (pelanggan + supplier).
-      // force=true — route sudah mengautentikasi pemanggilnya (cron
-      // secret / ADMIN+), sementara updateAllOverdueDebts tanpa force akan
-      // mengembalikan `skipped` karena cron tidak membawa sesi web.
-      const overdue = await updateAllOverdueDebts({ force: true });
+      // Route sudah mengautentikasi pemanggilnya (cron secret /
+      // ADMIN+) di atas, jadi inti tanpa gerbang dipanggil langsung
+      // dari server. Action publik updateAllOverdueDebts selalu
+      // butuh sesi ADMIN dan tidak menerima parameter penembus.
+      const overdue = await flipAllOverdueDebts();
       if (!overdue.success) {
         stepErrors.push(`flip OVERDUE gagal: ${overdue.error ?? "tidak diketahui"}`);
       } else {

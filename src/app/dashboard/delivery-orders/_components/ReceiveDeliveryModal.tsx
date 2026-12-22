@@ -21,6 +21,9 @@ interface ReceiveDeliveryModalProps {
   // menampilkan opsi Terkirim untuk refresh foto seperti sebelumnya.
   canConfirmDeliveryOrder: boolean;
   canCancelDeliveryOrder: boolean;
+  // Hapus foto bukti khusus ADMIN+ (DELETE_DELIVERY_PHOTO) — tombol
+  // hapus foto tidak ditampilkan ke KASIR.
+  canDeleteDeliveryPhoto: boolean;
   // FIX WS-H (item 118/120): sama seperti modal Edit — useToast() lokal
   // tidak dirender, jadi parent mengoper showToast-nya lewat prop ini.
   notify?: (message: string, type: "success" | "error" | "info") => void;
@@ -44,6 +47,7 @@ export function ReceiveDeliveryModal({
   deliveryOrder,
   canConfirmDeliveryOrder,
   canCancelDeliveryOrder,
+  canDeleteDeliveryPhoto,
   notify: notifyProp,
 }: ReceiveDeliveryModalProps) {
   const modalRef = useModalChrome(onClose, isOpen);
@@ -342,6 +346,7 @@ export function ReceiveDeliveryModal({
                         </a>
                       </div>
                     </div>
+                    {canDeleteDeliveryPhoto && (
                     <button
                       type="button"
                       onClick={() => setProofImage("")}
@@ -351,6 +356,7 @@ export function ReceiveDeliveryModal({
                     >
                       <Trash2 className="w-5 h-5" />
                     </button>
+                    )}
                   </div>
                 ) : (
                   <div

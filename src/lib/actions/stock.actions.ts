@@ -1,6 +1,7 @@
 "use server";
 
 import { resolveActionSession } from "@/lib/utils/api";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 import prisma from "@/lib/prisma";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { revalidatePath } from "next/cache";
@@ -19,7 +20,10 @@ import {
 } from "@/lib/pure/stock-adjustment";
 import { auth } from "@/lib/auth";
 import { requireMinimumRole, requirePermission, type AuthSession } from "../utils/role";
-import { checkPageAccessDenied } from "@/lib/page-access-server";
+import {
+  buyPriceForRole,
+  stockStatisticsForRole,
+} from "@/lib/pure/buy-price-visibility";
 
 export async function getStockMovements(
   filters?: {
@@ -398,7 +402,9 @@ export async function getStockStatistics() {
 
     return {
       success: true,
-      data: {
+      // totalBuyValue = nilai modal seluruh stok; di-nol-kan untuk
+      // kasir oleh stockStatisticsForRole.
+      data: stockStatisticsForRole({
         totalProducts,
         totalBuyValue: Math.round(totalBuyValue),
         totalSellValue: Math.round(totalSellValue),
@@ -406,7 +412,7 @@ export async function getStockStatistics() {
         movementsToday,
         stockInMonth: stockInMonth._sum.quantity || 0,
         stockOutMonth: stockOutMonth._sum.quantity || 0,
-      },
+      }, session?.user?.role),
     };
   } catch (error) {
     console.error("Error fetching stock statistics:", error);
@@ -451,7 +457,16 @@ export async function getStockByProduct(productId: string) {
 
     return {
       success: true,
-      data: product,
+      data: {
+        ...product,
+        // Satuan produk membawa buyPrice; saring per role dan
+        // ubah Decimal harga jual menjadi number untuk klien.
+        productUnits: product.productUnits.map((pu: (typeof product.productUnits)[number]) => ({
+          ...pu,
+          buyPrice: buyPriceForRole(session?.user?.role, pu.buyPrice),
+          sellPrice: Number(pu.sellPrice),
+        })),
+      },
     };
   } catch (error) {
     console.error("Error fetching product stock:", error);

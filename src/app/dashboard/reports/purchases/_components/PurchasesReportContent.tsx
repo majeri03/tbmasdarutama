@@ -4,6 +4,8 @@ import ReportSummary, { ReportSectionTitle } from "../../_components/ReportSumma
 import type { ReportStoreInfo } from "../../_components/report-types";
 import { formatDateWita } from "../../_components/report-datetime";
 import { formatCurrency } from "@/lib/utils/pdf-helpers";
+import { ReportRowsNotice } from "../../_components/ReportPagination";
+import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 
 interface PurchaseData {
   id: string;
@@ -30,13 +32,15 @@ interface PurchasesReportContentProps {
     purchases: PurchaseData[];
     summary: PurchasesSummary;
     store?: ReportStoreInfo | null;
+    pagination?: ReportPaginationInfo;
   };
   dateFrom: string;
   dateTo: string;
 }
 
 export default function PurchasesReportContent({ data, dateFrom, dateTo }: PurchasesReportContentProps) {
-  const { purchases, summary, store } = data;
+  const { purchases, summary, store, pagination } = data;
+  const rowOffset = pagination ? (pagination.page - 1) * pagination.pageSize : 0;
   const period = `${formatDateWita(dateFrom)} - ${formatDateWita(dateTo)}`;
 
   return (
@@ -67,6 +71,8 @@ export default function PurchasesReportContent({ data, dateFrom, dateTo }: Purch
         }))}
       />
 
+      <ReportRowsNotice pagination={pagination} shown={purchases.length} label="pembelian" />
+
       {/* Purchases Table */}
       <div className="overflow-x-auto">
         <ReportSectionTitle>Detail Pembelian</ReportSectionTitle>
@@ -87,7 +93,7 @@ export default function PurchasesReportContent({ data, dateFrom, dateTo }: Purch
           <tbody>
             {purchases.map((purchase, index) => (
               <tr key={purchase.id} className="border-b border-white/10 print:border-gray-200 even:bg-white/[0.04] print:even:bg-[#FAFAFA]">
-                <td className="px-3 py-2">{index + 1}</td>
+                <td className="px-3 py-2">{rowOffset + index + 1}</td>
                 <td className="px-3 py-2 font-mono text-xs">{purchase.invoiceNumber}</td>
                 <td className="px-3 py-2">{formatDateWita(purchase.purchaseDate)}</td>
                 <td className="px-3 py-2">{purchase.supplier?.name ?? "—"}</td>

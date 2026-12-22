@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { getAuthenticatedUser, forbiddenResponse } from "@/lib/utils/api";
 import { hasPermission } from "@/lib/utils/role";
 import { db } from "@/lib/db";
-import { SaleStatus } from "@prisma/client";
+import {
+  ACTIVE_DEBT_STATUSES,
+  OMZET_SALE_STATUSES,
+  overdueDueDateCutoff,
+  witaTodayWindow,
+} from "@/lib/pure/report-dashboard-definitions";
 
 /**
  * GET /api/mobile/dashboard
@@ -23,9 +28,11 @@ export async function GET() {
     return forbiddenResponse("Hanya admin yang bisa melihat ringkasan toko.");
   }
 
-  const today = new Date();
-  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
+  // "Hari ini" = hari kalender WITA, sama seperti laporan/dashboard
+  // web. Dulu batas hari zona server (UTC di Vercel), sehingga
+  // penjualan 00:00-08:00 WITA terhitung hari sebelumnya.
+  const now = new Date();
+  const { start: todayStart, end: todayEnd } = witaTodayWindow(now);
 
   const [
     debtSummary,
@@ -36,16 +43,19 @@ export async function GET() {
     db.customerDebt.aggregate({
       _sum: { remainingDebt: true },
       _count: { id: true },
-      where: { status: { in: ["UNPAID", "PARTIAL", "OVERDUE"] } },
+      where: { status: { in: ACTIVE_DEBT_STATUSES } },
     }),
 
-    // Kas masuk hari ini dari penjualan lunas
+    // Omzet hari ini: penjualan COMPLETED, tanggal transaksi
+    // (saleDate) hari WITA ini, jumlah grandTotal (sudah bersih
+    // diskon/pajak) — definisi yang sama dengan laporan. Dulu
+    // menjumlah totalAmount (sebelum diskon) dari createdAt.
     db.sale.aggregate({
-      _sum: { totalAmount: true },
+      _sum: { grandTotal: true },
       _count: { id: true },
       where: {
-        createdAt: { gte: todayStart, lt: todayEnd },
-        status: SaleStatus.COMPLETED,
+        saleDate: { gte: todayStart, lt: todayEnd },
+        status: { in: OMZET_SALE_STATUSES },
       },
     }),
 
@@ -59,14 +69,18 @@ export async function GET() {
     }),
   ]);
 
-  // Overdue — lewat 14 hari
-  const overdueThreshold = new Date(today.getTime() - 14 * 24 * 60 * 60 * 1000);
+  // Piutang jatuh tempo: definisi yang sama dengan cron flip OVERDUE
+  // dan hitungan notifikasi — piutang aktif (UNPAID/PARTIAL/OVERDUE),
+  // sisa > 0, dueDate sebelum awal hari WITA berikutnya. Dulu definisi
+  // terbalik: hanya UNPAID/PARTIAL yang lewat 14 hari, sehingga
+  // piutang yang statusnya sudah OVERDUE justru hilang dari angka ini.
   const overdue = await db.customerDebt.aggregate({
     _sum: { remainingDebt: true },
     _count: { id: true },
     where: {
-      status: { in: ["UNPAID", "PARTIAL"] },
-      dueDate: { lt: overdueThreshold },
+      status: { in: ACTIVE_DEBT_STATUSES },
+      remainingDebt: { gt: 0 },
+      dueDate: { lt: overdueDueDateCutoff(now) },
     },
   });
 
@@ -79,7 +93,7 @@ export async function GET() {
     success: true,
     data: {
       totalDebt:       Number(debtSummary._sum?.remainingDebt ?? 0),
-      todayIncome:     Number(todaySales._sum?.totalAmount ?? 0),
+      todayIncome:     Number(todaySales._sum?.grandTotal ?? 0),
       todayOrders:     todaySales._count?.id ?? 0,
       overdueDebt:     Number(overdue._sum?.remainingDebt ?? 0),
       overdueCount:    overdue._count?.id ?? 0,

@@ -1,15 +1,17 @@
 "use server";
 
 import { resolveActionSession } from "@/lib/utils/api";
+import { flipAllOverdueDebts } from "@/lib/services/overdue-debts.service";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { DebtStatus, Prisma } from "@prisma/client";
 import { addPaymentSchema, AddPaymentInput } from "@/lib/validations/customer-debt.schema";
-import { requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession } from "@/lib/utils/role";
+import { hasPermission, requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession } from "@/lib/utils/role";
 import { withUniqueRetry, recordDebtPaymentCash, awardSettledCreditPoints } from "@/lib/utils/stock-units";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { witaTomorrowStartUtc } from "@/lib/pure/wita-days";
+import { buyPriceForRole } from "@/lib/pure/buy-price-visibility";
 
 //GET ALL CUSTOMER DEBTS
 export async function getAllCustomerDebts(filters?: {
@@ -287,6 +289,9 @@ export async function getCustomerDebtById(id: string, externalSession?: AuthSess
         changeAmount: Number(debt.sale.changeAmount),
         saleItems: debt.sale.saleItems.map((item) => ({
           ...item,
+          // Snapshot HPP item tidak boleh bocor ke kasir (kasir
+          // tetap boleh membaca piutang dan item penjualannya).
+          buyPrice: buyPriceForRole(session?.user?.role, item.buyPrice),
           quantity: Number(item.quantity),
           unitPrice: Number(item.unitPrice),
           discount: Number(item.discount),
@@ -526,9 +531,17 @@ export async function deleteCustomerDebt(id: string, externalSession?: AuthSessi
       return { success: false, error: "Unauthorized" };
     }
 
-    requirePermission(session, "MANAGE_CUSTOMER_DEBTS");
-    if (session.user.role === "KASIR") {
-      return { success: false, error: "Kasir tidak memiliki akses untuk hapus debt" };
+    // Hapus piutang khusus ADMIN+ (DELETE_CUSTOMER_DEBT). KASIR tetap
+    // boleh membaca piutang dan mencatat pembayaran cicilan
+    // (MANAGE_CUSTOMER_DEBTS), tapi tidak menghapus catatannya.
+    // Sebelumnya gerbangnya MANAGE_CUSTOMER_DEBTS (semua role) ditambah
+    // cek string role persis "KASIR" — rapuh dan tidak konsisten dengan
+    // pola hapus lain.
+    if (!hasPermission(session, "DELETE_CUSTOMER_DEBT")) {
+      return {
+        success: false,
+        error: "Hanya Admin/Superadmin yang dapat menghapus piutang customer.",
+      };
     }
 
     const debt = await prisma.customerDebt.findUnique({
@@ -601,46 +614,20 @@ export async function updateOverdueDebts() {
   }
 }
 
-// M-18: satu fungsi untuk cron — membalik status OVERDUE untuk hutang
-// pelanggan DAN hutang supplier yang lewat jatuh tempo & belum lunas.
-// Dipanggil dari endpoint cron /api/notifications/check-overdue (paket
-// perbaikan notifikasi): NotificationService.checkOverdueAndLowStock()
-// harus memanggil updateAllOverdueDebts() ini, atau cron-job.org memanggil
-// endpoint yang memanggilnya. Sebelumnya status OVERDUE hanya berubah saat
-// admin membuka halaman daftar hutang — tidak pernah ada pemicu berkala.
-//
-// `force: true` — route cron memanggil fungsi ini
-// TANPA sesi web (cron secret, bukan cookie), jadi cek `auth()` di bawah
-// selalu gagal dan fungsi ini diam-diam mengembalikan `skipped: true`:
-// status OVERDUE tidak pernah dibalik oleh cron. Route sudah
-// mengautentikasi pemanggilnya sendiri (cron secret / ADMIN+), jadi
-// route boleh memaksa dengan force. Pemanggil halaman biasa tetap
-// memakai jalur sesi (tanpa force).
-export async function updateAllOverdueDebts(options?: { force?: boolean }) {
+// Membalik status OVERDUE hutang pelanggan DAN hutang supplier yang
+// lewat jatuh tempo & belum lunas — jalur halaman biasa, selalu butuh
+// sesi ADMIN. Inti tanpa gerbang ada di
+// services/overdue-debts.service.ts (tanpa "use server"): route cron
+// /api/notifications/check-overdue yang sudah mengautentikasi
+// pemanggilnya sendiri (cron secret / ADMIN+) memanggil inti itu
+// langsung dari server. Dulu fungsi ini menerima parameter
+// { force: true } dari pemanggil mana pun, sehingga klien tanpa login
+// bisa melewati cek sesi — parameter itu sudah dihapus, argumen
+// tambahan dari klien diabaikan.
+export async function updateAllOverdueDebts() {
   const session = await auth();
-  if (!options?.force && !hasMinimumRole(session, "ADMIN")) {
+  if (!hasMinimumRole(session, "ADMIN")) {
     return { success: true, skipped: true, message: "Overdue update dilewati (butuh ADMIN)" };
   }
-  try {
-    // FIX AUDIT (9 Des 2026, LOG-403): lihat updateOverdueDebts di atas.
-    const today = witaTomorrowStartUtc(new Date());
-    const where = {
-      dueDate: { lt: today },
-      status: { in: [DebtStatus.UNPAID, DebtStatus.PARTIAL] },
-    };
-    const [customer, supplier] = await Promise.all([
-      prisma.customerDebt.updateMany({ where, data: { status: DebtStatus.OVERDUE } }),
-      prisma.supplierDebt.updateMany({ where, data: { status: DebtStatus.OVERDUE } }),
-    ]);
-    return {
-      success: true,
-      message: "Overdue debts updated",
-      count: customer.count + supplier.count,
-      customerCount: customer.count,
-      supplierCount: supplier.count,
-    };
-  } catch (error) {
-    console.error("Error updating overdue debts:", error);
-    return { success: false, error: "Failed to update overdue debts" };
-  }
+  return flipAllOverdueDebts();
 }

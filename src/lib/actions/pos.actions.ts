@@ -1,12 +1,14 @@
 "use server";
 
 import { auth } from "@/lib/auth";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 import prisma from "@/lib/prisma";
 import { generateSearchQuery } from "@/lib/utils/pos-helpers";
 import { PaymentMethod, Prisma, SaleStatus } from "@prisma/client";
 import { requirePermission } from "../utils/role";
 import { CreateSaleInput, createSaleSchema } from "../validations/sale.schema";
 import { revalidatePath } from "next/cache";
+import { runIdempotentAction } from "@/lib/action-idempotency";
 import {
   loadCheckoutProducts,
   loadUnitNames,
@@ -21,7 +23,7 @@ import {
 import { pointsEarnedForSale } from "@/lib/pure/points";
 import { creditDueDate } from "@/lib/pure/wita-days";
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
-import { checkPageAccessDenied } from "@/lib/page-access-server";
+import { buyPriceForRole } from "@/lib/pure/buy-price-visibility";
 
 // Jumlah produk per halaman POS (LOG-605).
 // Sengaja TIDAK di-export: file ini "use server", dan Next.js hanya
@@ -114,7 +116,8 @@ export async function getPOSProducts(search?: string, categoryId?: string, skip 
       ...product,
       productUnits: product.productUnits.map((pu) => ({
         ...pu,
-        buyPrice: parseFloat(pu.buyPrice.toString()),
+        // Harga beli hanya untuk ADMIN+; kasir menerima 0.
+        buyPrice: buyPriceForRole(session.user.role, pu.buyPrice),
         sellPrice: parseFloat(pu.sellPrice.toString()),
       })),
     }));
@@ -191,7 +194,8 @@ export async function getProductByBarcode(barcode: string) {
       ...product,
       productUnits: product.productUnits.map((pu) => ({
         ...pu,
-        buyPrice: parseFloat(pu.buyPrice.toString()),
+        // Harga beli hanya untuk ADMIN+; kasir menerima 0.
+        buyPrice: buyPriceForRole(session.user.role, pu.buyPrice),
         sellPrice: parseFloat(pu.sellPrice.toString()),
       })),
     };
@@ -277,8 +281,46 @@ export async function getPOSCustomers(search?: string) {
     };
   }
 }
+// Pengaman klik dobel POS: klien mengirim kunci idempotency per niat
+// transaksi; kiriman kedua dengan kunci + isi yang sama di-replay dari
+// snapshot hasil pertama, handler di bawah TIDAK jalan lagi (tidak ada
+// penjualan/stok/kas/poin dobel). Tanpa kunci, perilaku persis seperti
+// dulu. Snapshot dinolkan buyPrice-nya: harga beli tidak boleh ikut
+// tersimpan / ter-replay ke kasir.
+export async function createPosTransaction(
+  data: CreateSaleInput,
+  idempotencyKey?: string | null
+): Promise<Awaited<ReturnType<typeof createPosTransactionOnce>>> {
+  const session = await auth();
+  if (!session?.user) return { success: false, error: "Unauthorized" };
+  try {
+    requirePermission(session, "ACCESS_POS");
+  } catch {
+    // Sama seperti handler lama: error izin tampil generik ke kasir.
+    return { success: false, error: "Gagal memproses transaksi" };
+  }
+  return runIdempotentAction({
+    key: idempotencyKey,
+    action: "action:pos:create",
+    userId: session.user.id,
+    payload: data,
+    run: () => createPosTransactionOnce(data),
+    sanitizeSnapshot: (result) => {
+      const snapshotData = (result as { data?: { saleItems?: Array<Record<string, unknown>> } }).data;
+      if (!snapshotData?.saleItems) return result;
+      return {
+        ...result,
+        data: {
+          ...snapshotData,
+          saleItems: snapshotData.saleItems.map((item) => ({ ...item, buyPrice: 0 })),
+        },
+      };
+    },
+  });
+}
+
 // Fungsi ini dikhususkan untuk POS agar cepat dan return datanya siap untuk Invoice
-export async function createPosTransaction(data: CreateSaleInput) {
+async function createPosTransactionOnce(data: CreateSaleInput) {
   try {
     const session = await auth();
     if (!session?.user) return { success: false, error: "Unauthorized" };
@@ -558,6 +600,8 @@ export async function createPosTransaction(data: CreateSaleInput) {
         tax: Number(sale.tax),
         saleItems: sale.saleItems.map(item => ({
             ...item,
+            // Snapshot HPP item tidak boleh bocor ke kasir.
+            buyPrice: buyPriceForRole(session.user.role, item.buyPrice),
             unitPrice: Number(item.unitPrice),
             discount: Number(item.discount),
             subtotal: Number(item.subtotal),

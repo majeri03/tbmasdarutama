@@ -5,6 +5,7 @@ import prisma from "@/lib/prisma";
 import { ProductsClient } from "./_components/ProductsClient";
 import { Package } from "lucide-react";
 import { Prisma } from "@prisma/client";
+import { buyPriceForRole } from "@/lib/pure/buy-price-visibility";
 
 interface SearchParams {
     search?: string;
@@ -129,7 +130,9 @@ async function getProductsData(searchParams: SearchParams) {
         ...product,
         productUnits: product.productUnits.map(pu => ({
             ...pu,
-            buyPrice: pu.buyPrice.toNumber(),
+            // Harga beli hanya untuk ADMIN+; kasir menerima 0
+            // (sama seperti getProducts di product.actions).
+            buyPrice: buyPriceForRole(session.user.role, pu.buyPrice),
             sellPrice: pu.sellPrice.toNumber(),
         })),
     }));

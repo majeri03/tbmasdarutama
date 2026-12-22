@@ -67,9 +67,14 @@ export const PERMISSIONS = {
   // BY-DESIGN (22 Nov 2026, pentest H6): KASIR BOLEH membaca semua piutang
   // customer — kasir butuh data itu untuk menerima pembayaran cicilan.
   VIEW_CUSTOMER_DEBTS: ["SUPER_ADMIN", "ADMIN", "KASIR"] as Role[],
+  // MANAGE_CUSTOMER_DEBTS = mencatat pembayaran cicilan (KASIR boleh).
+  // Menghapus catatan piutang utuh bukan pekerjaan kasir — izin sendiri
+  // ADMIN+ di bawah, pola yang sama seperti DELETE_CUSTOMER.
   MANAGE_CUSTOMER_DEBTS: ["SUPER_ADMIN", "ADMIN", "KASIR"] as Role[],
+  DELETE_CUSTOMER_DEBT: ["SUPER_ADMIN", "ADMIN"] as Role[],
   VIEW_SUPPLIER_DEBTS: ["SUPER_ADMIN", "ADMIN"] as Role[],
   MANAGE_SUPPLIER_DEBTS: ["SUPER_ADMIN", "ADMIN"] as Role[],
+  DELETE_SUPPLIER_DEBT: ["SUPER_ADMIN", "ADMIN"] as Role[],
 
   // Delivery Orders
   // BY-DESIGN (22 Nov 2026, pentest H6): KASIR BOLEH membaca semua Surat
@@ -84,6 +89,11 @@ export const PERMISSIONS = {
   CONFIRM_DELIVERY_ORDER: ["SUPER_ADMIN", "ADMIN"] as Role[],
   EDIT_DELIVERY_ORDER: ["SUPER_ADMIN", "ADMIN"] as Role[],
   DELETE_DELIVERY_ORDER: ["SUPER_ADMIN"] as Role[],
+  // KASIR boleh menambah foto bukti dan mengubah status ke IN_TRANSIT,
+  // tapi menghapus/mengganti foto bukti yang sudah tersimpan (termasuk
+  // DO yang sudah terkirim) khusus ADMIN+ — bukti pengiriman tidak
+  // boleh hilang tanpa sepengetahuan admin.
+  DELETE_DELIVERY_PHOTO: ["SUPER_ADMIN", "ADMIN"] as Role[],
 
   // Categories & Units
   VIEW_CATEGORIES: ["SUPER_ADMIN", "ADMIN", "KASIR"] as Role[],

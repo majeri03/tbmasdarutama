@@ -9,7 +9,7 @@ import {
   addSupplierPaymentSchema,
   AddSupplierPaymentInput,
 } from "@/lib/validations/supplier-debt.schema";
-import { requireMinimumRole, hasMinimumRole, requirePermission, type AuthSession } from "../utils/role";
+import { hasPermission, requireMinimumRole, hasMinimumRole, requirePermission, type AuthSession } from "../utils/role";
 import { withUniqueRetry, recordDebtPaymentCash } from "@/lib/utils/stock-units";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { witaTomorrowStartUtc } from "@/lib/pure/wita-days";
@@ -507,13 +507,14 @@ export async function deleteSupplierDebt(id: string, externalSession?: AuthSessi
       return { success: false, error: "Unauthorized" };
     }
 
-    if (session.user.role === "KASIR") {
+    // Hapus utang supplier khusus ADMIN+ (DELETE_SUPPLIER_DEBT),
+    // konsisten dengan hapus piutang customer.
+    if (!hasPermission(session, "DELETE_SUPPLIER_DEBT")) {
       return {
         success: false,
-        error: "Kasir tidak memiliki akses untuk hapus debt",
+        error: "Hanya Admin/Superadmin yang dapat menghapus utang supplier.",
       };
     }
-    requirePermission(session, "MANAGE_SUPPLIER_DEBTS");
     // Check debt and payment count
     const debt = await prisma.supplierDebt.findUnique({
       where: { id },

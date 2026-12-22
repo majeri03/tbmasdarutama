@@ -7,6 +7,7 @@ import { createPosTransaction } from "@/lib/actions/pos.actions";
 import { formatCurrency, calculateCart, calculateChange } from "@/lib/utils/pos-helpers";
 import { X, Loader2, CreditCard, Banknote, Wallet, QrCode, Landmark, ImagePlus, Trash2 } from "lucide-react";
 import { useModalChrome } from "@/components/ui/useModalChrome";
+import { resolveIntentKey, type IdempotencyIntent } from "@/lib/pure/idempotency-intent";
 
 interface PaymentModalProps {
     isOpen: boolean;
@@ -33,6 +34,11 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
     const [proofUrl, setProofUrl] = useState<string | null>(null);
     const [proofUploading, setProofUploading] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    // Pengaman klik dobel: guard ref (state isLoading belum tentu
+    // ter-render saat klik kedua yang sangat cepat) + kunci
+    // idempotency per niat yang dikirim ke server.
+    const submittingRef = useRef(false);
+    const intentRef = useRef<IdempotencyIntent | null>(null);
     const calculation = calculateCart(items, customer, discount);
     const changeAmount = calculateChange(paidAmount, calculation.grandTotal);
     const isTransferOrQris = paymentMethod === "TRANSFER" || paymentMethod === "QRIS";
@@ -108,12 +114,12 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
             return;
         }
 
+        if (submittingRef.current) return;
+        submittingRef.current = true;
         setIsLoading(true);
 
         try {
-            console.log("🔄 Processing payment..."); // Add log
-            console.log("Items:", items);
-            const result = await await createPosTransaction({
+            const payload = {
                 customerId: customer.id,
                 items: items.map((item) => ({
                     productId: item.productId,
@@ -141,9 +147,11 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
                 // salesmanId; createSale memvalidasi (harus ada + aktif)
                 // dan menyimpannya di Sale.salesmanId.
                 salesmanId: salesmanId || null,
-            });
-            console.log("✅ Payment result:", result); 
+            };
+            intentRef.current = resolveIntentKey(intentRef.current, payload);
+            const result = await createPosTransaction(payload, intentRef.current.key);
             if (result.success && result.data) {
+                intentRef.current = null;
                 onSuccess(result.data.invoiceNumber, result.data.id);
             } else {
                 console.error("❌ Payment failed:", result.error);
@@ -153,6 +161,7 @@ export function PaymentModal({ isOpen, onClose, items, customer, discount, onSuc
             console.error("❌ Payment error:", error);
             showToast("Terjadi kesalahan", "error");
         } finally {
+            submittingRef.current = false;
             setIsLoading(false);
         }
     };

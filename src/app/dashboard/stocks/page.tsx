@@ -106,6 +106,7 @@ export default async function StockPage({ searchParams }: StockPageProps) {
                 // server di stock.actions tetap yang menentukan.
                 // Akses baca KASIR tidak berubah.
                 canAdjustStock={hasPermission(session, "ADJUST_STOCK")}
+                canViewBuyValue={hasPermission(session, "VIEW_REPORTS")}
                 canDeleteStockMovement={hasPermission(session, "DELETE_STOCK_MOVEMENT")}
                 initialMovements={movementsResult.data || []}
                 initialTotal={movementsResult.pagination?.total || 0}

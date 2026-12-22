@@ -59,6 +59,8 @@ interface StockClientProps {
   // Izin dari server component (page.tsx) — hanya tampilan.
   canAdjustStock: boolean;
   canDeleteStockMovement: boolean;
+  // Nilai modal stok hanya untuk ADMIN+; kasir melihat nilai jual.
+  canViewBuyValue: boolean;
   initialMovements: StockMovement[];
   initialTotal: number;
   initialPage: number;
@@ -79,6 +81,7 @@ interface StockClientProps {
 export function StockClient({
   canAdjustStock,
   canDeleteStockMovement,
+  canViewBuyValue,
   initialMovements,
   initialTotal,
   initialPage,
@@ -172,6 +175,7 @@ export function StockClient({
 
       {/* Statistics */}
       <StockStats
+        canViewBuyValue={canViewBuyValue}
         totalProducts={statistics.totalProducts}
         totalBuyValue={statistics.totalBuyValue}
         totalSellValue={statistics.totalSellValue}

@@ -9,6 +9,7 @@ import { getSales } from "@/lib/actions/sale.actions";
 import { getFleetVehicles, FleetVehicleOption } from "@/lib/actions/fleet.actions";
 import { useToast, Toast } from "@/components/ui/toast";
 import { useModalChrome } from "@/components/ui/useModalChrome";
+import { resolveIntentKey, type IdempotencyIntent } from "@/lib/pure/idempotency-intent";
 
 interface DeliveryOrderFormModalProps {
   isOpen: boolean;
@@ -406,9 +407,15 @@ export function DeliveryOrderFormModal({
     }
   };
 
+  // Pengaman klik dobel: guard ref (state belum tentu ter-render
+  // saat klik kedua) + kunci idempotency per niat ke server.
+  const submittingRef = useRef(false);
+  const intentRef = useRef<IdempotencyIntent | null>(null);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLoading) return; // Cegah double click
+    if (submittingRef.current) return; // Cegah double click
+    submittingRef.current = true;
 
     setIsLoading(true);
 
@@ -419,17 +426,19 @@ export function DeliveryOrderFormModal({
 
       if (validItems.length === 0) {
         showToast("Tambahkan minimal 1 item yang lengkap", "error");
+        submittingRef.current = false;
         setIsLoading(false);
         return;
       }
 
       if (!customerId) {
         showToast("Pilih customer terlebih dahulu", "error");
+        submittingRef.current = false;
         setIsLoading(false);
         return;
       }
 
-      const result = await createDeliveryOrder({
+      const payload = {
         customerId,
         saleId: selectedSaleId || undefined,
         deliveryDate: new Date(deliveryDate),
@@ -443,9 +452,12 @@ export function DeliveryOrderFormModal({
           quantity: Number(item.quantity),
           notes: item.notes || undefined,
         })),
-      });
+      };
+      intentRef.current = resolveIntentKey(intentRef.current, payload);
+      const result = await createDeliveryOrder(payload, null, intentRef.current.key);
 
       if (result.success) {
+        intentRef.current = null;
         const autoInv = result.data?.autoInvoiceNumber ?? undefined;
         showToast(
           autoInv
@@ -463,6 +475,7 @@ export function DeliveryOrderFormModal({
       console.error("Error creating delivery order:", error);
       showToast("Terjadi kesalahan sistem", "error");
     } finally {
+      submittingRef.current = false;
       setIsLoading(false);
     }
   };
