@@ -26,8 +26,18 @@ function normalizeUnitName(name: string): string {
 
 // Schema untuk validasi di server
 const unitServerSchema = z.object({
-  name: z.string().min(1).max(50).trim().toUpperCase(),
-  description: z.string().trim().nullable().default(null),
+  name: z
+    .string({ required_error: "Nama satuan wajib diisi" })
+    .trim()
+    .min(1, "Nama satuan wajib diisi")
+    .max(50, "Nama satuan maksimal 50 karakter")
+    .toUpperCase(),
+  description: z
+    .string()
+    .trim()
+    .max(200, "Deskripsi maksimal 200 karakter")
+    .nullable()
+    .default(null),
 });
 
 export type UnitFormData = z.infer<typeof unitServerSchema>;

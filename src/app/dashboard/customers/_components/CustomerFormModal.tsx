@@ -81,6 +81,16 @@ export function CustomerFormModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError("");
+    // Validasi bahasa Indonesia sendiri — atribut required browser
+    // menampilkan pesan Inggris bawaan ("Please fill out this field").
+    if (String(formData.name || "").trim().length < 3) {
+      setFormError("Nama customer wajib diisi (minimal 3 karakter).");
+      return;
+    }
+    if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(formData.email).trim())) {
+      setFormError("Format email tidak valid.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -141,7 +151,7 @@ export function CustomerFormModal({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        <form onSubmit={handleSubmit} noValidate className="p-6 space-y-6">
           {/* Basic Information Section */}
           <div>
             <h3 className="text-lg font-semibold text-stone-100 mb-4 flex items-center gap-2">
@@ -162,7 +172,7 @@ export function CustomerFormModal({
                     setFormData({ ...formData, name: e.target.value })
                   }
                   placeholder="Contoh: PT. Sumber Jaya"
-                  required
+                  aria-required="true"
                   className="glass-input"
                   disabled={loading}
                 />
@@ -181,7 +191,7 @@ export function CustomerFormModal({
                       type: e.target.value as CustomerType,
                     })
                   }
-                  required
+                  aria-required="true"
                   className="glass-input [color-scheme:dark]"
                   disabled={loading}
                 >

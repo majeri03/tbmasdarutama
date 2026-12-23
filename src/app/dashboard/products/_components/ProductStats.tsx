@@ -17,7 +17,7 @@ export function ProductStats({
 }: ProductStatsProps) {
   const stats = [
     {
-      label: "Total Produk",
+      label: "Total Produk (belum terhapus)",
       value: totalProducts,
       icon: Package,
     },

@@ -3,6 +3,7 @@
 import { useToast, Toast } from "@/components/ui/toast";
 import { useState, useCallback, useEffect } from "react";
 import { Search } from "lucide-react";
+import { ListPager } from "@/components/ListPager";
 import { CustomerDebtStats } from "./CustomerDebtStats";
 import { CustomerDebtTable } from "./CustomerDebtTable";
 import { PaymentModal } from "./PaymentModal";
@@ -36,6 +37,11 @@ export function CustomerDebtClient({ canDeleteCustomerDebt }: CustomerDebtClient
 
   // Filters
   const [search, setSearch] = useState("");
+  // Pager server: daftar tidak lagi terpotong 50 baris pertama.
+  const PAGE_SIZE = 20;
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [selectedStatus, setSelectedStatus] = useState<DebtStatus | "">("");
 
   // Modals
@@ -58,6 +64,8 @@ export function CustomerDebtClient({ canDeleteCustomerDebt }: CustomerDebtClient
         getAllCustomerDebts({
           search: search || undefined,
           status: selectedStatus || undefined,
+          page,
+          limit: PAGE_SIZE,
         }),
         getCustomerDebtStatistics(),
       ]);
@@ -77,6 +85,14 @@ export function CustomerDebtClient({ canDeleteCustomerDebt }: CustomerDebtClient
         setDebts(mappedDebts);
       }
 
+      if (debtsResult.success && debtsResult.pagination) {
+        setTotalCount(debtsResult.pagination.total);
+        setTotalPages(Math.max(1, debtsResult.pagination.totalPages));
+        if (page > debtsResult.pagination.totalPages && debtsResult.pagination.totalPages > 0) {
+          setPage(debtsResult.pagination.totalPages);
+        }
+      }
+
       if (statsResult.success && statsResult.data) {
         setStats(statsResult.data);
       }
@@ -88,7 +104,7 @@ export function CustomerDebtClient({ canDeleteCustomerDebt }: CustomerDebtClient
     } finally {
       setIsLoading(false);
     }
-  }, [search, selectedStatus]);
+  }, [search, selectedStatus, page]);
 
   useEffect(() => {
     loadData();
@@ -145,7 +161,7 @@ export function CustomerDebtClient({ canDeleteCustomerDebt }: CustomerDebtClient
               type="text"
               placeholder="Cari customer, no. piutang, atau invoice..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               className="input-field pl-10"
             />
           </div>
@@ -153,7 +169,7 @@ export function CustomerDebtClient({ canDeleteCustomerDebt }: CustomerDebtClient
           {/* Status Filter */}
           <select
             value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value as DebtStatus | "")}
+            onChange={(e) => { setSelectedStatus(e.target.value as DebtStatus | ""); setPage(1); }}
             className="input-field w-full md:w-48"
           >
             <option value="">Semua Status</option>
@@ -187,6 +203,19 @@ export function CustomerDebtClient({ canDeleteCustomerDebt }: CustomerDebtClient
           canDeleteCustomerDebt={canDeleteCustomerDebt}
         />
       )}
+
+      {/* Pager piutang: halaman berikutnya tidak terpotong diam-diam. */}
+      {!isLoading && !loadError ? (
+        <ListPager
+          page={page}
+          totalPages={totalPages}
+          total={totalCount}
+          pageSize={PAGE_SIZE}
+          label="piutang"
+          disabled={isLoading}
+          onPageChange={setPage}
+        />
+      ) : null}
 
       {/* Modals */}
       <PaymentModal

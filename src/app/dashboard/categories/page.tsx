@@ -74,6 +74,7 @@ export default function CategoriesPage() {
   // khusus.
   const STATS_LIMIT = 1000;
   const [globalStats, setGlobalStats] = useState({
+    totalCategories: 0,
     totalSubCategories: 0,
     totalProducts: 0,
     categoriesWithSub: 0,
@@ -89,6 +90,7 @@ export default function CategoriesPage() {
       if (result.success) {
         const all = result.data as Category[];
         setGlobalStats({
+          totalCategories: all.length,
           totalSubCategories: all.reduce(
             (sum, cat) => sum + cat._count.subCategories,
             0
@@ -212,7 +214,7 @@ export default function CategoriesPage() {
 
   // Kartu statistik memakai globalStats (seluruh kategori), bukan
   // `categories` halaman aktif — lihat fetchGlobalStats di atas.
-  const { totalSubCategories, totalProducts, categoriesWithSub } = globalStats;
+  const { totalCategories, totalSubCategories, totalProducts, categoriesWithSub } = globalStats;
 
   return (
     <div>
@@ -229,7 +231,7 @@ export default function CategoriesPage() {
               </p>
               <div className="flex items-center gap-3 mt-3">
                 <div className="badge badge-info">
-                  {pagination.total} Kategori
+                  {totalCategories} Kategori
                 </div>
                 <span className="text-stone-400 text-sm">•</span>
                 <div className="badge badge-secondary">
@@ -257,9 +259,9 @@ export default function CategoriesPage() {
               Total Kategori
             </h3>
             <p className="text-3xl font-semibold tabular-nums text-stone-100 mb-1">
-              {pagination.total}
+              {totalCategories}
             </p>
-            <p className="text-stone-400 text-xs">Kategori utama</p>
+            <p className="text-stone-400 text-xs">Kategori utama (semua, tidak ikut pencarian)</p>
           </div>
 
           {/* Total Sub-Kategori */}
@@ -302,12 +304,12 @@ export default function CategoriesPage() {
               </div>
             </div>
             <h3 className="text-stone-400 text-sm font-medium mb-1">
-              Total Produk
+              Total Produk Aktif
             </h3>
             <p className="text-3xl font-semibold tabular-nums text-stone-100 mb-1">
               {totalProducts}
             </p>
-            <p className="text-stone-400 text-xs">Produk terkategori</p>
+            <p className="text-stone-400 text-xs">Produk aktif terkategori (belum terhapus)</p>
           </div>
         </div>
 
