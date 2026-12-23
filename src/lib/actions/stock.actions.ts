@@ -1,6 +1,7 @@
 "use server";
 
 import { resolveActionSession } from "@/lib/utils/api";
+import { checkPageAccessDenied } from "@/lib/page-access-server";
 import prisma from "@/lib/prisma";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { revalidatePath } from "next/cache";
@@ -18,6 +19,10 @@ import {
   computeDeleteReversal,
 } from "@/lib/pure/stock-adjustment";
 import { requireMinimumRole, requirePermission, type AuthSession } from "../utils/role";
+import {
+  buyPriceForRole,
+  stockStatisticsForRole,
+} from "@/lib/pure/buy-price-visibility";
 
 export async function getStockMovements(
   filters?: {
@@ -33,6 +38,9 @@ export async function getStockMovements(
 ) {
   const session = await resolveActionSession(externalSession);
   requireMinimumRole(session, "KASIR"); // All roles can view
+  // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+  const pageDenied = await checkPageAccessDenied("stock_opname");
+  if (pageDenied) return pageDenied;
   try {
     const page = filters?.page || 1;
     const limit = filters?.limit || 10;
@@ -130,6 +138,9 @@ export async function getLowStockProducts() {
   const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "KASIR");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("stock_opname");
+    if (pageDenied) return pageDenied;
     // Item 96 (WS-G, 25 Nov 2026): SATU definisi stok rendah di halaman
     // stocks — currentStock <= minStock. Cabang OR `currentStock = 0` yang
     // lama sudah tercakup di sini (minStock >= 0, jadi 0 <= minStock
@@ -191,6 +202,9 @@ export async function createStockAdjustment(input: StockAdjustmentInput) {
       };
     }
     requirePermission(session, "ADJUST_STOCK");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("stock_opname");
+    if (pageDenied) return pageDenied;
 
     // Validate input
     const validated = stockAdjustmentSchema.parse(input);
@@ -298,6 +312,9 @@ export async function getStockStatistics() {
   const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "KASIR");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("stock_opname");
+    if (pageDenied) return pageDenied;
     // Total products
     const totalProducts = await prisma.product.count({
       where: {
@@ -384,7 +401,9 @@ export async function getStockStatistics() {
 
     return {
       success: true,
-      data: {
+      // totalBuyValue = nilai modal seluruh stok; di-nol-kan untuk
+      // kasir oleh stockStatisticsForRole.
+      data: stockStatisticsForRole({
         totalProducts,
         totalBuyValue: Math.round(totalBuyValue),
         totalSellValue: Math.round(totalSellValue),
@@ -392,7 +411,7 @@ export async function getStockStatistics() {
         movementsToday,
         stockInMonth: stockInMonth._sum.quantity || 0,
         stockOutMonth: stockOutMonth._sum.quantity || 0,
-      },
+      }, session?.user?.role),
     };
   } catch (error) {
     console.error("Error fetching stock statistics:", error);
@@ -407,6 +426,9 @@ export async function getStockByProduct(productId: string) {
   const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "KASIR");
+    // Matriks Akses Halaman ditegakkan di server, bukan hanya tampilan.
+    const pageDenied = await checkPageAccessDenied("stock_opname");
+    if (pageDenied) return pageDenied;
     const product = await prisma.product.findUnique({
       where: { id: productId },
       include: {
@@ -434,7 +456,16 @@ export async function getStockByProduct(productId: string) {
 
     return {
       success: true,
-      data: product,
+      data: {
+        ...product,
+        // Satuan produk membawa buyPrice; saring per role dan
+        // ubah Decimal harga jual menjadi number untuk klien.
+        productUnits: product.productUnits.map((pu: (typeof product.productUnits)[number]) => ({
+          ...pu,
+          buyPrice: buyPriceForRole(session?.user?.role, pu.buyPrice),
+          sellPrice: Number(pu.sellPrice),
+        })),
+      },
     };
   } catch (error) {
     console.error("Error fetching product stock:", error);

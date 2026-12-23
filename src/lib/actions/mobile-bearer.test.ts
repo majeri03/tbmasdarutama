@@ -66,7 +66,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import { createCategory, getCategoryById } from "./category.actions";
 import { createUnit, getUnitById } from "./unit.actions";
-import { getProducts } from "./product.actions";
+import { createProduct, getProducts } from "./product.actions";
 import { getWebCookieSession, resolveActionSession } from "@/lib/utils/api";
 import { hasPermission } from "@/lib/utils/role";
 
@@ -219,6 +219,28 @@ describe("API mobile Bearer: produk & gerbang izin tulis", () => {
     expect(hasPermission(kasir, "VIEW_CATEGORIES")).toBe(true);
     expect(hasPermission(kasir, "VIEW_UNITS")).toBe(true);
     expect(hasPermission(kasir, "VIEW_STOCK")).toBe(true);
+  });
+
+  it("wrapper idempotency produk: tanpa sesi ditolak, sesi KASIR ditolak izinnya", async () => {
+    // Wrapper createProduct (pengaman klik dobel) membaca sesi lewat
+    // auth() yang punya fallback Bearer; gerbang izinnya tetap
+    // CREATE_PRODUCT, jadi kasir tidak dapat hak tulis baru lewat
+    // jalur idempotency. createProductOnce di dalamnya tetap
+    // resolveActionSession() + cek izin yang sama.
+    const data = { name: "Semen" } as Parameters<typeof createProduct>[0];
+
+    mocks.auth.mockResolvedValue(null);
+    await expect(
+      createProduct(data, { idempotencyKey: "kunci-1" })
+    ).resolves.toMatchObject({ success: false, error: "Unauthorized" });
+
+    mocks.auth.mockResolvedValue({
+      user: { id: "kasir-1", email: "kasir@toko.id", name: "KASIR", role: "KASIR" },
+    });
+    const kasirResult = await createProduct(data, {
+      idempotencyKey: "kunci-2",
+    });
+    expect(kasirResult.success).toBe(false);
   });
 
   it("Bearer tidak valid -> sesi null (fail-closed)", async () => {
