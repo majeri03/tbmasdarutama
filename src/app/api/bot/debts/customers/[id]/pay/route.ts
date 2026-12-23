@@ -12,6 +12,10 @@ import {
 import { withUniqueRetry, recordDebtPaymentCash, awardSettledCreditPoints } from "@/lib/utils/stock-units";
 import { DebtStatus, PaymentMethod } from "@prisma/client";
 import {
+  debtPaymentNumberPrefix,
+  nextDebtPaymentNumber,
+} from "@/lib/pure/anomali-live";
+import {
   getIdempotencyKey,
   checkIdempotency,
   saveIdempotency,
@@ -98,7 +102,7 @@ function resolvePaymentDate(input: Date): Date {
  * Bayar piutang pelanggan. Meniru addCustomerDebtPayment di
  * customer-debt.actions.ts:
  * - amount positif, TIDAK BOLEH melebihi remainingDebt; utang PAID ditolak.
- * - Nomor pembayaran PAY-###### (dari pembayaran terakhir + 1).
+ * - Nomor pembayaran PAY-YYYYMMDD-NNN (tanggal pembayaran, urutan per tanggal).
  * - Transaksi Prisma: potong sisa utang secara atomik, catat DebtPayment,
  *   status baru PAID bila sisa 0, kalau tidak PARTIAL; Sale ikut naik
  *   paidAmount-nya, dan jadi COMPLETED bila utang lunas.
@@ -249,17 +253,22 @@ export async function POST(request: NextRequest, context: RouteContext) {
             data: { status: newStatus },
           });
 
-          // C. Nomor dari pembayaran terakhir (urut waktu), bukan count()+1.
-          const lastPayment = await tx.debtPayment.findFirst({
-            orderBy: { createdAt: "desc" },
+          // C. Nomor PAY-YYYYMMDD-NNN dari tanggal pembayaran
+          // sebenarnya (WITA), urutan per tanggal — sama seperti
+          // jalur web. Dulu kode tanggal format lama membeku karena
+          // nomor dibuat dari seluruh digit nomor terakhir + 1.
+          const sameDayPayments = await tx.debtPayment.findMany({
+            where: {
+              paymentNumber: {
+                startsWith: debtPaymentNumberPrefix(paymentDate),
+              },
+            },
             select: { paymentNumber: true },
           });
-          const lastNum = lastPayment
-            ? parseInt(lastPayment.paymentNumber.replace(/\D/g, ""))
-            : 0;
-          const paymentNumber = `PAY-${String(
-            (Number.isFinite(lastNum) ? lastNum : 0) + 1
-          ).padStart(6, "0")}`;
+          const paymentNumber = nextDebtPaymentNumber(
+            paymentDate,
+            sameDayPayments.map((p: { paymentNumber: string }) => p.paymentNumber)
+          );
 
           // D. Catat pembayaran.
           const payment = await tx.debtPayment.create({

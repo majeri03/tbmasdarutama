@@ -141,23 +141,26 @@ export default function StockOpnamePage() {
   const changedRows = rows.filter(
     (r) => r.counted !== "" && r.counted !== r.systemStock
   );
+  // Baris yang sudah dihitung — termasuk yang selisihnya nol (sesuai).
+  // Opname sesuai tetap disimpan supaya ada riwayatnya.
+  const countedRows = rows.filter((r) => r.counted !== "");
 
   const handleSubmit = async () => {
     setError("");
     setResult("");
-    if (changedRows.length === 0) {
-      setError("Belum ada produk yang jumlah hitungannya berbeda dari stok sistem.");
+    if (countedRows.length === 0) {
+      setError("Belum ada produk yang diisi hasil hitungannya.");
       return;
     }
     setSaving(true);
     const ok: string[] = [];
     const failed: string[] = [];
     const note = sessionNote.trim() || "Stock Opname";
-    for (const row of changedRows) {
+    for (const row of countedRows) {
       const counted = row.counted as number;
       try {
         const res =
-          counted === 0
+          counted === 0 && row.systemStock > 0
             ? await createStockAdjustment({
                 productId: row.productId,
                 type: "OUT",
@@ -169,7 +172,10 @@ export default function StockOpnamePage() {
                 productId: row.productId,
                 type: "ADJUSTMENT",
                 quantity: counted,
-                notes: `${note} — ${row.name}`,
+                notes:
+                  counted === row.systemStock
+                    ? `${note} — ${row.name} (sesuai, selisih 0)`
+                    : `${note} — ${row.name}`,
                 referenceType: "Stock Opname",
               });
         if (res.success) ok.push(row.name);
@@ -355,11 +361,12 @@ export default function StockOpnamePage() {
           {rows.length > 0 && (
             <div className="p-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-stone-400">
-                {changedRows.length} dari {rows.length} produk berubah
+                {countedRows.length} dari {rows.length} produk dihitung
+                ({changedRows.length} berubah, {countedRows.length - changedRows.length} sesuai)
               </p>
               <button
                 onClick={handleSubmit}
-                disabled={saving || changedRows.length === 0}
+                disabled={saving || countedRows.length === 0}
                 className="btn-primary disabled:opacity-50"
               >
                 {saving ? (
@@ -370,7 +377,7 @@ export default function StockOpnamePage() {
                 ) : (
                   <>
                     <Save className="w-4 h-4" />
-                    Simpan Opname ({changedRows.length})
+                    Simpan Opname ({countedRows.length})
                   </>
                 )}
               </button>
@@ -394,11 +401,16 @@ export default function StockOpnamePage() {
                   </div>
                   <span
                     className={`font-semibold ${
-                      m.type === "IN" ? "text-green-400" : "text-red-300"
+                      m.type === "IN"
+                        ? "text-green-400"
+                        : m.type === "ADJUSTMENT"
+                          ? "text-stone-400"
+                          : "text-red-300"
                     }`}
                   >
-                    {m.type === "IN" ? "+" : "-"}
-                    {m.quantity}
+                    {m.type === "ADJUSTMENT"
+                      ? "0 (sesuai)"
+                      : `${m.type === "IN" ? "+" : "-"}${m.quantity}`}
                   </span>
                 </div>
               ))}

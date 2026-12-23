@@ -19,11 +19,19 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 
+let sharedFetch: Promise<number> | null = null;
+let sharedCache: { at: number; count: number } | null = null;
+let consecutiveFailures = 0;
+
 /** Event yang disiarkan halaman notifikasi setelah mengubah status notifikasi. */
 export const NOTIFICATIONS_CHANGED_EVENT = "masdar:notifications-changed";
 
 /** Panggil ini setelah tandai-baca / hapus notifikasi supaya badge langsung sinkron. */
 export function notifyNotificationsChanged() {
+  // Batalkan cache bersama dulu — tanpa ini pendengar event fetch
+  // ulang tetapi menerima angka basi dari cache 30 detik, sehingga
+  // badge tidak berubah sesudah notifikasi ditandai dibaca.
+  sharedCache = null;
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
   }
@@ -37,9 +45,6 @@ export function notifyNotificationsChanged() {
  * badge DISEMBUNYIKAN (angka 0) supaya tidak menampilkan angka basi —
  * dulu catch kosong membiarkan badge lama tampil tanpa indikasi.
  */
-let sharedFetch: Promise<number> | null = null;
-let sharedCache: { at: number; count: number } | null = null;
-let consecutiveFailures = 0;
 const SHARED_CACHE_MS = 30_000;
 const MAX_FAILURES_BEFORE_HIDE = 3;
 

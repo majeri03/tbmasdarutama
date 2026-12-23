@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import { Star, Save, Loader2, Plus, Minus, Search } from "lucide-react";
 import { getStoreSetting, updateStoreSetting } from "@/lib/actions/store-setting.actions";
-import { getCustomers, adjustCustomerPoints } from "@/lib/actions/customer.actions";
+import {
+  getCustomers,
+  adjustCustomerPoints,
+  getPointsAdjustmentHistory,
+} from "@/lib/actions/customer.actions";
 import { hasMinimumRole } from "@/lib/utils/role";
 import { useToast } from "@/components/ui/toast";
 import { Toast } from "@/components/ui/toast";
@@ -69,6 +73,19 @@ export default function PointsManager() {
   const [pointsFilter, setPointsFilter] = useState<PointsFilter>("ALL");
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [adjustInputs, setAdjustInputs] = useState<Record<string, string>>({});
+  const [adjustReasons, setAdjustReasons] = useState<Record<string, string>>({});
+  const [pointsHistory, setPointsHistory] = useState<
+    Array<{
+      id: string;
+      createdAt: string | Date;
+      changedBy: string;
+      customerName: string;
+      pointsBefore: number | null;
+      pointsAfter: number | null;
+      delta: number | null;
+      reason: string;
+    }>
+  >([]);
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
   // B-018: Kurang poin dua langkah (klik pertama mengunci 3 detik).
   const [confirmingMinusId, setConfirmingMinusId] = useState<string | null>(null);
@@ -80,6 +97,7 @@ export default function PointsManager() {
     if (canRead) {
       fetchPointsSettings();
       fetchCustomers();
+      if (isSuperAdmin) fetchPointsHistory();
     } else {
       setLoading(false);
     }
@@ -119,6 +137,13 @@ export default function PointsManager() {
     }
   };
 
+  const fetchPointsHistory = async () => {
+    const result = await getPointsAdjustmentHistory(20);
+    if (result.success && result.data) {
+      setPointsHistory(result.data as typeof pointsHistory);
+    }
+  };
+
   const handleSavePoints = async (e: React.FormEvent) => {
     e.preventDefault();
     const rate = Number(pointsRupiahPerPoint);
@@ -150,10 +175,18 @@ export default function PointsManager() {
       setAdjustMessages((m) => ({ ...m, [customerId]: "Masukkan jumlah poin lebih dari 0" }));
       return;
     }
+    const reason = (adjustReasons[customerId as keyof typeof adjustReasons] || "").trim();
+    if (reason.length < 3) {
+      setAdjustMessages((m) => ({
+        ...m,
+        [customerId]: "Alasan perubahan poin wajib diisi (minimal 3 karakter)",
+      }));
+      return;
+    }
     setAdjustingId(customerId);
     setAdjustMessages((m) => ({ ...m, [customerId]: "" }));
     try {
-      const result = await adjustCustomerPoints(customerId, sign * amount);
+      const result = await adjustCustomerPoints(customerId, sign * amount, null, { reason });
       if (result.success) {
         const data = result.data as unknown as { points?: number } | null;
         setCustomers((list) =>
@@ -164,6 +197,8 @@ export default function PointsManager() {
           )
         );
         setAdjustInputs((v) => ({ ...v, [customerId]: "" }));
+        setAdjustReasons((v) => ({ ...v, [customerId]: "" }));
+        fetchPointsHistory();
         setAdjustMessages((m) => ({
           ...m,
           [customerId]: sign > 0 ? `${amount} poin ditambahkan` : `${amount} poin dikurangi`,
@@ -471,6 +506,16 @@ export default function PointsManager() {
                                   <Minus className="w-3 h-3" /> {confirmingMinusId === c.id ? "Yakin?" : "Kurang"}
                                 </button>
                               </div>
+                              <input
+                                type="text"
+                                value={adjustReasons[c.id] || ""}
+                                onChange={(e) =>
+                                  setAdjustReasons((v) => ({ ...v, [c.id]: e.target.value }))
+                                }
+                                className="glass-input w-full !py-2 min-h-[44px] text-right"
+                                placeholder="Alasan perubahan (wajib)"
+                                aria-label="Alasan perubahan poin"
+                              />
                               {adjustMessages[c.id] && (
                                 <span className="text-xs text-stone-400">{adjustMessages[c.id]}</span>
                               )}
@@ -498,6 +543,59 @@ export default function PointsManager() {
           </div>
         )}
       </div>
+
+      {/* ---------- Riwayat perubahan poin manual ---------- */}
+      {isSuperAdmin && (
+        <div className="space-y-3">
+          <h2 className="text-lg font-semibold text-stone-200">
+            Riwayat Perubahan Poin Manual
+          </h2>
+          {pointsHistory.length === 0 ? (
+            <p className="text-sm text-stone-400">
+              Belum ada perubahan poin manual yang tercatat.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-white/10 bg-white/15">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-white/5 text-left text-[11px] uppercase tracking-wide text-stone-400">
+                    <th className="px-4 py-3 font-semibold">Waktu</th>
+                    <th className="px-4 py-3 font-semibold">Customer</th>
+                    <th className="px-4 py-3 font-semibold text-right">Perubahan</th>
+                    <th className="px-4 py-3 font-semibold">Alasan</th>
+                    <th className="px-4 py-3 font-semibold">Oleh</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pointsHistory.map((h) => (
+                    <tr key={h.id} className="border-t border-white/10">
+                      <td className="px-4 py-3 whitespace-nowrap text-stone-300">
+                        {new Date(h.createdAt).toLocaleString("id-ID", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </td>
+                      <td className="px-4 py-3 text-stone-200">{h.customerName}</td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap text-stone-200">
+                        {h.delta !== null && h.delta > 0 ? "+" : ""}
+                        {h.delta ?? "-"} poin
+                        {h.pointsBefore !== null && h.pointsAfter !== null
+                          ? ` (${h.pointsBefore} → ${h.pointsAfter})`
+                          : ""}
+                      </td>
+                      <td className="px-4 py-3 text-stone-300">{h.reason}</td>
+                      <td className="px-4 py-3 text-stone-400">{h.changedBy}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

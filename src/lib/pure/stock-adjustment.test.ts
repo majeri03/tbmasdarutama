@@ -25,6 +25,24 @@ describe("computeStockAdjustment (WEB-LOG-04)", () => {
       computeStockAdjustment({ currentStock: 10, type: "ADJUSTMENT", quantity: 7 })
     ).toEqual({ newStock: 7, movementType: "OUT", movementQty: 3 });
   });
+  it("opname selisih nol (allowZeroDelta) tercatat ADJUSTMENT qty 0, stok tetap", () => {
+    expect(
+      computeStockAdjustment({
+        currentStock: 12,
+        type: "ADJUSTMENT",
+        quantity: 12,
+        allowZeroDelta: true,
+      })
+    ).toEqual({ newStock: 12, movementType: "ADJUSTMENT", movementQty: 0 });
+    expect(
+      computeStockAdjustment({
+        currentStock: 0,
+        type: "ADJUSTMENT",
+        quantity: 0,
+        allowZeroDelta: true,
+      })
+    ).toEqual({ newStock: 0, movementType: "ADJUSTMENT", movementQty: 0 });
+  });
   it("ADJUSTMENT delta 0 ditolak; stok akhir negatif ditolak", () => {
     expect(() =>
       computeStockAdjustment({ currentStock: 10, type: "ADJUSTMENT", quantity: 10 })

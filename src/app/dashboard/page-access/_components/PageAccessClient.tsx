@@ -4,6 +4,7 @@ import { useState } from "react";
 import { PAGE_KEYS } from "@/lib/constants/page-access";
 import { updatePageAccess } from "@/lib/actions/page-access.actions";
 import { Role } from "@prisma/client";
+import { latestPageAccessRule } from "@/lib/pure/anomali-live";
 
 export interface Rule {
   id: string;
@@ -51,7 +52,7 @@ export default function PageAccessClient({ initialMatrix }: PageAccessClientProp
                   ...item,
                   enabled: !curr,
                   updatedBy: res.data?.updatedBy || "Superadmin",
-                  updatedAt: new Date().toISOString(),
+                  updatedAt: res.data?.updatedAt || new Date().toISOString(),
                 }
               : item
           )
@@ -91,10 +92,9 @@ export default function PageAccessClient({ initialMatrix }: PageAccessClientProp
             {PAGE_KEYS.map((page) => {
               const rAdmin = matrix.find((m) => m.pageKey === page.key && m.role === "ADMIN");
               const rKasir = matrix.find((m) => m.pageKey === page.key && m.role === "KASIR");
-              const last =
-                rAdmin?.updatedAt && rKasir?.updatedAt && new Date(rAdmin.updatedAt) > new Date(rKasir.updatedAt)
-                  ? rAdmin
-                  : rAdmin || rKasir;
+              // Baris yang paling baru diubah — dulu logikanya terbalik
+              // sehingga tanggal tidak berubah sesudah toggle Kasir.
+              const last = latestPageAccessRule([rAdmin, rKasir]);
 
               return (
                 <tr key={page.key} className="hover:bg-white/[0.04]">
@@ -132,7 +132,9 @@ export default function PageAccessClient({ initialMatrix }: PageAccessClientProp
                     </button>
                   </td>
                   <td className="px-6 py-4 text-sm text-stone-400">
-                    {last?.updatedBy ? `${last.updatedBy} (${new Date(last.updatedAt).toLocaleDateString()})` : "-"}
+                    {last
+                      ? `${last.updatedBy || "-"} (${new Date(last.updatedAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })})`
+                      : "-"}
                   </td>
                 </tr>
               );

@@ -5,6 +5,10 @@ import { auth } from "@/lib/auth";
 import { CustomersClient } from "./_components/CustomersClient";
 import { CustomerType, DebtStatus, Prisma } from "@prisma/client";
 
+// Daftar + statistik harus selalu segar sesudah simpan (router.refresh
+// dari klien) — jangan sajikan hasil cache.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Customer | TB Masdar Utama",
   description: "Kelola data customer dan pelanggan",

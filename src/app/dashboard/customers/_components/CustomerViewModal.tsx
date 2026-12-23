@@ -70,6 +70,7 @@ export function CustomerViewModal({
   const [historyError, setHistoryError] = useState("");
   const [points, setPoints] = useState(0);
   const [pointsInput, setPointsInput] = useState("");
+  const [pointsReason, setPointsReason] = useState("");
   const [adjustingPoints, setAdjustingPoints] = useState(false);
   const [pointsMessage, setPointsMessage] = useState("");
 
@@ -143,12 +144,18 @@ export function CustomerViewModal({
       setPointsMessage("Masukkan jumlah poin lebih dari 0");
       return;
     }
+    if (pointsReason.trim().length < 3) {
+      setPointsMessage("Alasan perubahan poin wajib diisi (minimal 3 karakter)");
+      return;
+    }
     setAdjustingPoints(true);
     setPointsMessage("");
     try {
       const delta = sign * amount;
       const prevPoints = points;
-      const result = await adjustCustomerPoints(customerId, delta);
+      const result = await adjustCustomerPoints(customerId, delta, null, {
+        reason: pointsReason.trim(),
+      });
       if (result.success) {
         // data berisi customer ter-update (termasuk points). Kalau
         // bentuknya berbeda, pakai hitungan optimistis sebagai fallback.
@@ -160,6 +167,7 @@ export function CustomerViewModal({
         const actualDelta = nextPoints - prevPoints;
         setPoints(nextPoints);
         setPointsInput("");
+        setPointsReason("");
         // WS-F item 5 — dulu pesan selalu memakai jumlah yang DIMINTA
         // ("100 poin dikurangi") padahal server menahan saldo di 0, jadi
         // kalau saldo hanya 27 yang benar-benar berkurang cuma 27. Sekarang
@@ -481,6 +489,14 @@ export function CustomerViewModal({
                       <Loader2 className="w-4 h-4 animate-spin text-[#E5484D]" />
                     )}
                   </div>
+                  <input
+                    type="text"
+                    value={pointsReason}
+                    onChange={(e) => setPointsReason(e.target.value)}
+                    placeholder="Alasan perubahan poin (wajib)"
+                    aria-label="Alasan perubahan poin"
+                    className="mt-2 w-full px-3 py-2 border border-white/10 rounded-xl text-base text-stone-100 bg-white/[0.08] placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-[#E5484D]"
+                  />
                   {pointsMessage && (
                     <p className="text-xs text-stone-400 mt-2">{pointsMessage}</p>
                   )}

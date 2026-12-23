@@ -31,6 +31,12 @@ export function computeStockAdjustment(args: {
   currentStock: number;
   type: StockMovementType;
   quantity: number;
+  /**
+   * Opname yang hasilnya sesuai (selisih 0) tetap harus tercatat di
+   * riwayat. Hanya jalur Stock Opname yang mengizinkan ini; adjustment
+   * manual biasa tetap menolak delta 0.
+   */
+  allowZeroDelta?: boolean;
 }): ComputedStockAdjustment {
   const { currentStock, type, quantity } = args;
   let newStock = currentStock;
@@ -44,12 +50,14 @@ export function computeStockAdjustment(args: {
   } else {
     // ADJUSTMENT: quantity = level absolut yang diinginkan.
     const delta = quantity - currentStock;
-    if (delta === 0) {
+    if (delta === 0 && !args.allowZeroDelta) {
       throw new Error(
         "Stock sudah sama dengan nilai adjustment, tidak ada perubahan"
       );
     }
-    movementType = delta > 0 ? "IN" : "OUT";
+    // Selisih 0 (opname sesuai) dicatat apa adanya: tipe ADJUSTMENT,
+    // qty 0 — stok tidak berubah, riwayat opname tetap ada.
+    movementType = delta > 0 ? "IN" : delta < 0 ? "OUT" : "ADJUSTMENT";
     movementQty = Math.abs(delta);
     newStock = quantity;
   }
