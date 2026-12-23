@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { calcSalesmanFee } from "./salesman-fee";
+import { calcSalesmanFee, salesmanFeeSnapshot } from "./salesman-fee";
 
 describe("calcSalesmanFee", () => {
   it("global mati -> fee Rp0 apa pun override per invoice", () => {
@@ -32,5 +32,24 @@ describe("calcSalesmanFee", () => {
   });
   it("grandTotal 0 -> fee 0", () => {
     expect(calcSalesmanFee(0, true, 5, true, 5).amount).toBe(0);
+  });
+});
+
+describe("salesmanFeeSnapshot (fee invoice lama tidak berubah retroaktif)", () => {
+  it("persen global diubah sesudah jual -> fee invoice lama tetap", () => {
+    const snap = salesmanFeeSnapshot({ salesmanFeeEnabled: true, salesmanFeePercent: 5 });
+    // Global sekarang 10%, invoice lama tetap 5%.
+    expect(
+      calcSalesmanFee(255000, true, 10, snap.salesmanFeeEnabled, snap.salesmanFeePercent).amount
+    ).toBe(12750);
+  });
+  it("dibuat saat global mati -> tidak berfee saat global dihidupkan", () => {
+    const snap = salesmanFeeSnapshot({ salesmanFeeEnabled: false, salesmanFeePercent: 5 });
+    expect(
+      calcSalesmanFee(255000, true, 5, snap.salesmanFeeEnabled, snap.salesmanFeePercent).amount
+    ).toBe(0);
+  });
+  it("tanpa baris pengaturan -> default mati, 2%", () => {
+    expect(salesmanFeeSnapshot(null)).toEqual({ salesmanFeeEnabled: false, salesmanFeePercent: 2 });
   });
 });

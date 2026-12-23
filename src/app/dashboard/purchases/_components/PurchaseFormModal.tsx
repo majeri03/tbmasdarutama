@@ -8,6 +8,7 @@ import { getSuppliers } from "@/lib/actions/supplier.actions";
 import { PurchaseData, PurchaseProduct, PurchaseItem } from "@/types/purchase";
 import { PaymentMethod } from "@prisma/client";
 import { formatCurrency } from "@/lib/utils/pos-helpers";
+import { convertUnitPrice } from "@/lib/pure/edit-guards";
 import { useModalChrome } from "@/components/ui/useModalChrome";
 
 interface PurchaseFormModalProps {
@@ -169,6 +170,15 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase, notify
 
         const unit = product.units.find((u) => u.unit.id === unitId);
         if (!unit) return;
+        const oldUnit = product.units.find((u) => u.unit.id === item.unitId);
+
+        // Harga mengikuti faktor satuan: Rp50.000/Sak menjadi
+        // Rp1.000/Kg, bukan tetap Rp50.000/Kg.
+        const unitPrice = convertUnitPrice({
+            unitPrice: item.unitPrice,
+            fromConversionValue: oldUnit?.conversionValue ?? 1,
+            toConversionValue: unit.conversionValue,
+        });
 
         const newItems = [...items];
         newItems[index] = {
@@ -178,6 +188,8 @@ export function PurchaseFormModal({ isOpen, onClose, onSuccess, purchase, notify
                 id: unit.unit.id,
                 name: unit.unit.name,
             },
+            unitPrice,
+            subtotal: item.quantity * unitPrice - item.discount,
         };
         setItems(newItems);
     };

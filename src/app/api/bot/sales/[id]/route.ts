@@ -33,6 +33,7 @@ import {
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
 import { pointsEarnedForSale } from "@/lib/pure/points";
+import { applySaleEditSnapshots } from "@/lib/pure/checkout";
 
 // WS-D1 (28 Nov 2026) — detail / ubah / batalkan penjualan untuk API bot.
 // - GET: baca saja, semua level.
@@ -487,6 +488,25 @@ export async function PUT(request: NextRequest, context: RouteContext) {
         400
       );
     }
+    // Cermin web: edit tidak me-repricing invoice lama (harga/HPP lama
+    // dipertahankan untuk baris produk+satuan yang sama).
+    prepared = applySaleEditSnapshots(
+      prepared,
+      existing.saleItems.map(
+        (item: {
+          productId: string;
+          unitId: string;
+          unitPrice: unknown;
+          buyPrice: unknown;
+        }) => ({
+        productId: item.productId,
+        unitId: item.unitId,
+        unitPrice: Number(item.unitPrice),
+          buyPrice: Number(item.buyPrice),
+        })
+      )
+    );
+    const isAutoSaleEdit = existing.origin === "AUTO_DO";
     const totals = computeGrandTotal(
       prepared.totalAmount,
       newDiscount,
@@ -559,7 +579,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     for (const [pId, qtyPrimary] of prepared.qtyPrimaryByProduct.entries()) {
       stockDiff.set(pId, (stockDiff.get(pId) || 0) + qtyPrimary);
     }
-    for (const [pId, diffQty] of stockDiff.entries()) {
+    // AUTO_DO: stok dipotong saat DO DELIVERED, bukan saat edit.
+    for (const [pId, diffQty] of isAutoSaleEdit ? [] : stockDiff.entries()) {
       if (diffQty > 0) {
         const product = productMap.get(pId);
         if (!product) return botErr("Produk tidak ditemukan.", 400);
@@ -574,7 +595,6 @@ export async function PUT(request: NextRequest, context: RouteContext) {
 
     // Prefix penjualan otomatis Surat Jalan dipertahankan (cermin web).
     // Round 2 P5 (d): asal eksplisit, bukan prefix notes.
-    const isAutoSaleEdit = existing.origin === "AUTO_DO";
     // FIX AUDIT (9 Des 2026, LOG-501): notes nullable — `notes!` pada
     // null melempar TypeError SEBELUM `?.` bekerja (cermin web sudah
     // aman pakai `?.`). Edit sale AUTO_DO dengan notes NULL crash 500.
@@ -698,7 +718,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
             }
 
             // Selisih stok + log (penambahan dicek atomik).
-            for (const [pId, diffQty] of stockDiff.entries()) {
+            for (const [pId, diffQty] of isAutoSaleEdit ? [] : stockDiff.entries()) {
               if (diffQty !== 0) {
                 if (diffQty > 0) {
                   const product = checkoutProducts.find((p) => p.id === pId);

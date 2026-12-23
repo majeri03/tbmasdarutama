@@ -212,3 +212,65 @@ export function validatePaymentAndChange(args: {
       args.paymentMethod === "CREDIT" ? 0 : args.paidAmount - args.grandTotal,
   };
 }
+
+/**
+ * Terapkan snapshot harga jual + HPP lama pada hasil prepareCheckoutItems
+ * saat EDIT penjualan (20 Des 2026).
+ *
+ * prepareCheckoutItems selalu mengambil harga master SAAT INI, jadi edit
+ * catatan saja sesudah harga master naik diam-diam mengubah total dan
+ * HPP invoice lama. Baris yang produk+satuannya sama dengan baris lama
+ * mempertahankan unitPrice dan buyPrice lama (qty/diskon baru tetap
+ * dipakai); baris yang benar-benar baru memakai harga master saat edit.
+ */
+export function applySaleEditSnapshots(
+  prepared: {
+    lines: PreparedCheckoutItem[];
+    qtyPrimaryByProduct: Map<string, number>;
+    totalAmount: number;
+  },
+  oldItems: Array<{
+    productId: string;
+    unitId: string;
+    unitPrice: number;
+    buyPrice: number;
+  }>
+): {
+  lines: PreparedCheckoutItem[];
+  qtyPrimaryByProduct: Map<string, number>;
+  totalAmount: number;
+} {
+  const pool = new Map<string, Array<{ unitPrice: number; buyPrice: number }>>();
+  for (const old of oldItems) {
+    const key = `${old.productId}|${old.unitId}`;
+    const list = pool.get(key) ?? [];
+    list.push({ unitPrice: Number(old.unitPrice), buyPrice: Number(old.buyPrice) });
+    pool.set(key, list);
+  }
+
+  let totalAmount = 0;
+  const lines = prepared.lines.map((line) => {
+    const snapshot = pool.get(`${line.productId}|${line.unitId}`)?.shift();
+    if (!snapshot) {
+      totalAmount += line.subtotal;
+      return line;
+    }
+    const gross = snapshot.unitPrice * line.quantity;
+    const discount = Math.min(Math.max(line.discount, 0), gross);
+    const subtotal = Math.round(gross - discount);
+    totalAmount += subtotal;
+    return {
+      ...line,
+      unitPrice: snapshot.unitPrice,
+      buyPrice: snapshot.buyPrice,
+      discount,
+      subtotal,
+    };
+  });
+
+  return {
+    lines,
+    qtyPrimaryByProduct: prepared.qtyPrimaryByProduct,
+    totalAmount: Math.round(totalAmount),
+  };
+}
