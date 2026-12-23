@@ -40,6 +40,11 @@ import {
   extractTagUrls,
 } from "@/lib/utils/r2-tracking";
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
+import {
+  isVoidedPayment,
+  reversalPaymentNumber,
+  voidedPaymentNotes,
+} from "@/lib/pure/debt-payment-void";
 
 // WS-D (25 Nov 2026, batch 2 item 47): nomor invoice ada DUA format di
 // database — POS menulis "INV/20261124-0003" (pos.actions.ts) sedangkan
@@ -1148,15 +1153,12 @@ export async function cancelSale(id: string, reason: string, externalSession?: A
       };
     }
 
-    // FIX QA (M-4): hutang yang sudah ada cicilannya tidak boleh dibatalkan
-    // diam-diam — cicilan itu uang yang sudah masuk.
-    const paidDebt = sale.customerDebts.find((d) => Number(d.paidAmount) > 0);
-    if (paidDebt) {
-      return {
-        success: false,
-        error: `Tidak dapat membatalkan: hutang ini sudah dibayar Rp ${Number(paidDebt.paidAmount).toLocaleString("id-ID")}. Hapus pembayaran dulu di menu Hutang.`,
-      };
-    }
+    // Kredit ber-DP / sudah dicicil BOLEH dibatalkan: uang yang sudah
+    // masuk dikembalikan lewat entri pembalik di transaksi bawah (kas
+    // DP via reverseCashIn, tiap cicilan via baris pembayaran negatif
+    // + kas keluar), stok dan poin juga dibalik. Dulu jalur ini
+    // ditolak total dan pesan errornya menyuruh menghapus pembayaran
+    // yang memang tidak bisa dihapus.
 
     // FIX (22 Nov 2026, stok hantu): penjualan otomatis DO TIDAK PERNAH
     // memotong stok (stok baru dipotong saat DO DELIVERED), jadi
@@ -1235,9 +1237,58 @@ export async function cancelSale(id: string, reason: string, externalSession?: A
         });
       }
 
-      // FIX QA (M-4): hutang yang dibatalkan DIHAPUS (belum ada pembayaran),
-      // bukan ditandai PAID — menandai PAID membuat laporan hutang salah.
+      // Balikkan tiap cicilan piutang yang sudah masuk: baris
+      // pembayaran pembalik (negatif) + kas keluar sebesar cicilan,
+      // baris asli diberi tanda koreksi. Uang muka (DP) dibalik
+      // terpisah oleh reverseCashIn di bawah. Pembayaran yang sudah
+      // pernah dikoreksi dilewati supaya tidak dibalik dua kali.
       if (sale.paymentMethod === PaymentMethod.CREDIT) {
+        for (const debt of sale.customerDebts) {
+          const payments = await tx.debtPayment.findMany({
+            where: { customerDebtId: debt.id },
+            orderBy: { createdAt: "asc" },
+          });
+          for (const payment of payments) {
+            if (isVoidedPayment(payment)) continue;
+            const amount = Number(payment.amount);
+            if (amount <= 0) continue;
+            await tx.debtPayment.create({
+              data: {
+                paymentNumber: reversalPaymentNumber(payment.paymentNumber),
+                customerDebtId: debt.id,
+                amount: -amount,
+                paymentMethod: payment.paymentMethod,
+                paymentDate: new Date(),
+                notes: `Pembalik pembayaran ${payment.paymentNumber} karena penjualan ${sale.invoiceNumber} dibatalkan: ${reason}`,
+                adminId: userId,
+              },
+            });
+            await tx.debtPayment.update({
+              where: { id: payment.id },
+              data: {
+                notes: voidedPaymentNotes({
+                  originalNotes: payment.notes,
+                  reason: `penjualan ${sale.invoiceNumber} dibatalkan: ${reason}`,
+                  actorId: userId,
+                  at: new Date(),
+                }),
+              },
+            });
+            await tx.cashMovement.create({
+              data: {
+                type: "OUT",
+                amount,
+                description: `Pengembalian cicilan piutang ${debt.debtNumber} (${payment.paymentNumber}) — pembatalan penjualan ${sale.invoiceNumber}`,
+                category: "Pembatalan Piutang",
+                userId,
+              },
+            });
+          }
+        }
+        // Hutang yang dibatalkan DIHAPUS, bukan ditandai PAID —
+        // menandai PAID membuat laporan hutang salah. Baris pembayaran
+        // + pembaliknya tetap ada sebagai jejak audit (tautannya jadi
+        // kosong, nomor utang/invoice tertulis di notes).
         await tx.customerDebt.deleteMany({
           where: { saleId: sale.id },
         });
@@ -1709,12 +1760,15 @@ export async function deleteSale(id: string, passwordInput?: string, externalSes
       };
     }
 
-    // FIX QA (M-4): hutang yang sudah ada cicilannya tidak boleh dihapus diam-diam.
+    // Hapus permanen tetap ditolak bila hutang sudah dibayar sebagian:
+    // penghapusan menghapus jejak auditnya. Jalur yang benar adalah
+    // Pembatalan (cancelSale), yang mengembalikan DP/cicilan lewat
+    // entri pembalik.
     const paidDebt = sale.customerDebts.find((d) => Number(d.paidAmount) > 0);
     if (paidDebt) {
       return {
         success: false,
-        error: `Tidak dapat membatalkan: hutang ini sudah dibayar Rp ${Number(paidDebt.paidAmount).toLocaleString("id-ID")}. Hapus pembayaran dulu di menu Hutang.`,
+        error: `Tidak dapat menghapus permanen: hutang ini sudah dibayar Rp ${Number(paidDebt.paidAmount).toLocaleString("id-ID")}. Gunakan menu Batalkan Transaksi — uang yang sudah masuk akan dikembalikan lewat entri pembalik.`,
       };
     }
 

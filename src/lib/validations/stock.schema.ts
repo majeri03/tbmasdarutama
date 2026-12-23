@@ -16,6 +16,9 @@ export const stockAdjustmentSchema = z.object({
     .max(500, "Catatan maksimal 500 karakter")
     .trim(),
   referenceType: z.string().optional().default("Manual Adjustment"),
+  // Diterima demi kompatibilitas klien lama, tapi TIDAK PERNAH disimpan
+  // (lihat createStockAdjustment): referenceId bebas bisa menipu
+  // deteksi potong-stok surat jalan.
   referenceId: z.string().optional().nullable(),
 });
 

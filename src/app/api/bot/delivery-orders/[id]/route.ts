@@ -24,6 +24,7 @@ import {
   subtractSaleQuantities,
 } from "@/lib/utils/stock-units";
 import { DeliveryStatus, Prisma } from "@prisma/client";
+import { SALE_DEDUCTION_REFERENCE_TYPES } from "@/lib/pure/do-manual-guard";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -581,14 +582,16 @@ export async function PUT(request: NextRequest, context: RouteContext) {
             // DO manual), potongan penuh DO tetap berlaku seperti dulu.
             let saleAlreadyDeducted = false;
             if (order.saleId) {
-              // Round 2 P5 (d, WEB-LOG-10): tidak lagi memakai daftar
-              // string referenceType — referenceId (= sale) + type OUT
-              // sudah menentukan: hanya potongan stok penjualan yang
-              // memakai referenceId sale ini ("Sale Cancellation" itu IN).
+              // Hanya movement OUT berlabel Sale/POS_SALE yang
+              // membuktikan penjualan sudah memotong stok saat dibuat.
+              // Movement lain ber-referenceId saleId (edit penjualan,
+              // adjustment manual lama yang referenceId-nya bebas diisi
+              // klien) tidak boleh membuat DO melewatkan potongannya.
               const saleMovements = await tx.stockMovement.findMany({
                 where: {
                   referenceId: order.saleId,
                   type: "OUT",
+                  referenceType: { in: [...SALE_DEDUCTION_REFERENCE_TYPES] },
                 },
                 select: { id: true },
                 take: 1,

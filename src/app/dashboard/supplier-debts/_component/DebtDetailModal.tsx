@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { X, FileText, Clock } from "lucide-react";
 import { DebtStatus } from "@prisma/client";
 import { getSupplierDebtById } from "@/lib/actions/supplier-debt.actions";
+import { VoidPaymentButton } from "../../customer-debts/_components/VoidPaymentButton";
 import { DebtStatusBadge } from "../../customer-debts/_components/DebtStatusBadge";
 import { formatCurrency } from "@/lib/utils/pos-helpers";
 import { format } from "date-fns";
@@ -308,6 +309,18 @@ export function DebtDetailModal({
                           Dicatat oleh: {payment.admin.name}
                         </p>
                       )}
+                      {payment.amount > 0 &&
+                        !(payment.notes || "").includes("[PEMBAYARAN DIBATALKAN/KOREKSI]") && (
+                          <VoidPaymentButton
+                            paymentId={payment.id}
+                            kind="supplier"
+                            onDone={async () => {
+                              if (!debtId) return;
+                              const result = await getSupplierDebtById(debtId);
+                              if (result.success && result.data) setDebt(result.data);
+                            }}
+                          />
+                        )}
                     </div>
                   ))}
                 </div>

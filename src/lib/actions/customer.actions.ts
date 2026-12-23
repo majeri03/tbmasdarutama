@@ -11,6 +11,10 @@ import {
 } from "@/lib/validations/customer.schema";
 import { Prisma } from "@prisma/client";
 import { requireMinimumRole, requirePermission, type AuthSession } from "../utils/role";
+import {
+  buildCustomerUpdateData,
+  type CustomerUpdateFields,
+} from "@/lib/pure/customer-update";
 
 //GENERATE CUSTOMER CODE
 // WS-F item 83 (diterapkan juga di sini — pola yang sama persis dengan
@@ -175,18 +179,14 @@ export async function updateCustomer(id: string, data: UpdateCustomerInput, exte
       }
     }
 
-    // Update customer
+    // Update customer: field yang tidak dikirim tidak boleh menimpa
+    // data lama jadi kosong (update parsial via API dulu menghapus
+    // telepon/email/alamat). Field dikirim "" = memang dikosongkan.
     const updatedCustomer = await prisma.customer.update({
       where: { id },
-      data: {
-        name: validatedData.name,
-        phone: validatedData.phone || null,
-        email: validatedData.email || null,
-        address: validatedData.address || null,
-        city: validatedData.city || null,
-        province: validatedData.province || null,
-        type: validatedData.type,
-      },
+      data: buildCustomerUpdateData(
+        validatedData as CustomerUpdateFields
+      ) as Prisma.CustomerUpdateInput,
     });
 
     revalidatePath("/dashboard/customers");

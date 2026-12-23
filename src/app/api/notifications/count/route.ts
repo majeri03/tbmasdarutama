@@ -82,9 +82,13 @@ export async function GET() {
       where: {
         OR: [
           { userId: session.user.id },
-          { role: userRole },
-          { role: null },
-          ...(userRole === 'SUPER_ADMIN' ? [{ role: 'ADMIN' as Role }] : []),
+          // Baris bersama lama saja; baris personal orang lain
+          // (role null) tidak boleh ikut terhitung.
+          { userId: null, role: userRole },
+          { userId: null, role: null },
+          ...(userRole === 'SUPER_ADMIN'
+            ? [{ userId: null, role: 'ADMIN' as Role }]
+            : []),
         ],
         isRead: false,
       } satisfies Prisma.NotificationWhereInput,

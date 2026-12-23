@@ -4,6 +4,13 @@ import { resolveActionSession } from "@/lib/utils/api";
 import { flipAllOverdueDebts } from "@/lib/services/overdue-debts.service";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
+import { adjustCustomerPoints } from "@/lib/utils/stock-units";
+import {
+  debtStatusAfterVoid,
+  isVoidedPayment,
+  reversalPaymentNumber,
+  voidedPaymentNotes,
+} from "@/lib/pure/debt-payment-void";
 import { auth } from "@/lib/auth";
 import { DebtStatus, Prisma } from "@prisma/client";
 import { addPaymentSchema, AddPaymentInput } from "@/lib/validations/customer-debt.schema";
@@ -518,6 +525,153 @@ export async function addCustomerDebtPayment(input: AddPaymentInput, externalSes
       return { success: false, error: error.message };
     }
     return { success: false, error: "Gagal mencatat pembayaran" };
+  }
+}
+
+/**
+ * Koreksi pembayaran piutang yang salah catat (ADMIN+ saja, alasan wajib).
+ * Pembayaran asli tidak dihapus: dibuat baris pembalik negatif + kas
+ * keluar, sisa piutang dan paidAmount penjualan dikembalikan, dan bila
+ * piutang tadinya lunas (poin sudah diberikan) poin ditarik kembali
+ * supaya pelunasan ulang memberi poin yang benar tepat sekali.
+ */
+export async function voidCustomerDebtPayment(
+  paymentId: string,
+  reason: string,
+  externalSession?: AuthSession | null
+) {
+  try {
+    const session = await resolveActionSession(externalSession);
+    if (!session?.user) return { success: false, error: "Unauthorized" };
+    requirePermission(session, "MANAGE_CUSTOMER_DEBTS");
+    if (!hasMinimumRole(session, "ADMIN")) {
+      return {
+        success: false,
+        error: "Koreksi pembayaran hanya boleh dilakukan ADMIN / SUPER_ADMIN.",
+      };
+    }
+    const userId = session.user.id;
+    const cleanReason = (reason || "").trim();
+    if (cleanReason.length < 3) {
+      return { success: false, error: "Alasan koreksi wajib diisi." };
+    }
+
+    const payment = await prisma.debtPayment.findUnique({
+      where: { id: paymentId },
+      include: { customerDebt: { include: { sale: true } } },
+    });
+    if (!payment || !payment.customerDebt) {
+      return { success: false, error: "Pembayaran piutang tidak ditemukan." };
+    }
+    if (Number(payment.amount) <= 0 || isVoidedPayment(payment)) {
+      return {
+        success: false,
+        error: "Pembayaran ini sudah pernah dikoreksi / merupakan baris pembalik.",
+      };
+    }
+    const debt = payment.customerDebt;
+    const amount = Number(payment.amount);
+
+    await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // Klaim anti-koreksi-ganda: tanda di notes ditulis bersyarat
+      // (hanya bila belum bertanda) di dalam transaksi yang sama.
+      const claimed = await tx.debtPayment.updateMany({
+        where: {
+          id: payment.id,
+          OR: [
+            { notes: null },
+            { NOT: { notes: { contains: "[PEMBAYARAN DIBATALKAN/KOREKSI]" } } },
+          ],
+        },
+        data: {
+          notes: voidedPaymentNotes({
+            originalNotes: payment.notes,
+            reason: cleanReason,
+            actorId: userId,
+            at: new Date(),
+          }),
+        },
+      });
+      if (claimed.count === 0) {
+        throw new Error("Pembayaran ini sudah pernah dikoreksi.");
+      }
+
+      await tx.debtPayment.create({
+        data: {
+          paymentNumber: reversalPaymentNumber(payment.paymentNumber),
+          customerDebtId: debt.id,
+          amount: -amount,
+          paymentMethod: payment.paymentMethod,
+          paymentDate: new Date(),
+          notes: `Pembalik pembayaran ${payment.paymentNumber} (koreksi): ${cleanReason}`,
+          adminId: userId,
+        },
+      });
+
+      const freshDebt = await tx.customerDebt.update({
+        where: { id: debt.id },
+        data: {
+          paidAmount: { decrement: amount },
+          remainingDebt: { increment: amount },
+        },
+      });
+      const newStatus = debtStatusAfterVoid({
+        paidAmount: Number(freshDebt.paidAmount),
+        remainingDebt: Number(freshDebt.remainingDebt),
+        dueDate: freshDebt.dueDate,
+        now: new Date(),
+      });
+      await tx.customerDebt.update({
+        where: { id: debt.id },
+        data: { status: newStatus },
+      });
+
+      await tx.cashMovement.create({
+        data: {
+          type: "OUT",
+          amount,
+          description: `Koreksi pembayaran piutang ${debt.debtNumber} (${payment.paymentNumber}): ${cleanReason}`,
+          category: "Koreksi Piutang",
+          userId,
+        },
+      });
+
+      if (debt.saleId) {
+        const sale = await tx.sale.findUnique({
+          where: { id: debt.saleId },
+          select: { id: true, status: true, pointsEarned: true, customerId: true },
+        });
+        if (sale) {
+          const wasSettled = debt.status === DebtStatus.PAID;
+          await tx.sale.update({
+            where: { id: sale.id },
+            data: {
+              paidAmount: { decrement: amount },
+              ...(wasSettled && sale.status === "COMPLETED"
+                ? { status: "PENDING" as const }
+                : {}),
+              ...(wasSettled ? { pointsEarned: 0 } : {}),
+            },
+          });
+          if (wasSettled && sale.pointsEarned > 0) {
+            await adjustCustomerPoints(tx, sale.customerId, -sale.pointsEarned);
+          }
+        }
+      }
+    });
+
+    revalidatePath("/dashboard/customer-debts");
+    revalidatePath("/dashboard/sales");
+    return {
+      success: true,
+      message: `Pembayaran ${payment.paymentNumber} sebesar Rp ${amount.toLocaleString("id-ID")} berhasil dikoreksi (dibalik).`,
+    };
+  } catch (error) {
+    console.error("Error voiding customer debt payment:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Gagal mengoreksi pembayaran",
+    };
   }
 }
 
