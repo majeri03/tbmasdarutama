@@ -21,6 +21,7 @@ import {
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
 import { pointsEarnedForSale } from "@/lib/pure/points";
+import { salesmanFeeSnapshot } from "@/lib/utils/salesman-fee";
 import { creditDueDate } from "@/lib/pure/wita-days";
 import { ensureUmumCustomer } from "@/lib/actions/customer.actions";
 import { buyPriceForRole } from "@/lib/pure/buy-price-visibility";
@@ -435,7 +436,12 @@ async function createPosTransactionOnce(data: CreateSaleInput) {
         // disimpan di Sale.pointsEarned. Syarat & rumus sama seperti
         // createSale.
         const pointsSetting = await tx.storeSetting.findFirst({
-          select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+          select: {
+            pointsEnabled: true,
+            pointsRupiahPerPoint: true,
+            salesmanFeeEnabled: true,
+            salesmanFeePercent: true,
+          },
         });
         const pointsEarned = pointsEarnedForSale({
           // as string: lihat sale.actions.ts (A0).
@@ -456,6 +462,9 @@ async function createPosTransactionOnce(data: CreateSaleInput) {
                 // salesman
                 // tercatat internal saja — tidak pernah dicetak.
                 salesmanId: validated.salesmanId || null,
+                // Snapshot fee saat dijual (persen global belakangan tidak
+                // mengubah fee invoice ini).
+                ...(validated.salesmanId ? salesmanFeeSnapshot(pointsSetting) : {}),
                 totalAmount: prepared.totalAmount,
                 discount: totals.discount,
                 tax: totals.tax,

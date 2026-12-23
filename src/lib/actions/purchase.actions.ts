@@ -15,6 +15,10 @@ import {
 } from "@/lib/validations/purchase.schema";
 import { Prisma, PurchaseStatus, MovementType } from "@prisma/client";
 import { creditDueDate } from "@/lib/pure/wita-days";
+import {
+  purchaseInitialCashOutOnEdit,
+  purchaseSupplierChangeDecision,
+} from "@/lib/pure/edit-guards";
 import { requirePermission, type AuthSession } from "../utils/role";
 import { checkPageAccessDenied } from "@/lib/page-access-server";
 import {
@@ -305,7 +309,7 @@ export async function createPurchase(input: CreatePurchaseInput, externalSession
           data: {
             debtNumber: `DEBT-SUPP-${poNumber}`,
             purchaseId: newPurchase.id,
-            supplierId: validated.supplierId,
+            supplierId: validated.supplierId as string,
             totalDebt: grandTotal,
             paidAmount: validated.paidAmount,
             remainingDebt,
@@ -787,6 +791,21 @@ export async function updatePurchase(input: UpdatePurchaseInput, externalSession
     }
     const effectivePaid = existingDebt ? preservedPaid : validated.paidAmount;
 
+    // Ganti supplier: utang harus ikut pindah, kecuali sudah ada
+    // pembayaran — memindahkannya akan membuat riwayat pembayaran
+    // seolah dibayar ke supplier baru, jadi ditolak dengan pesan jelas.
+    const supplierDecision = purchaseSupplierChangeDecision({
+      oldSupplierId: existingPurchase.supplierId as string,
+      newSupplierId: validated.supplierId as string,
+      preservedPaid,
+    });
+    if (supplierDecision === "tolak-sudah-bayar") {
+      return {
+        success: false,
+        error: `Supplier tidak bisa diganti karena PO ini sudah ada pembayaran Rp ${preservedPaid.toLocaleString("id-ID")} ke supplier lama. Selesaikan atau buat PO baru untuk supplier lain.`,
+      };
+    }
+
     // Update purchase
     const purchase = await prisma.$transaction(async (tx) => {
       await tx.purchaseItem.deleteMany({
@@ -836,6 +855,9 @@ export async function updatePurchase(input: UpdatePurchaseInput, externalSession
         await tx.supplierDebt.update({
           where: { id: debt.id },
           data: {
+            // Utang mengikuti supplier PO (belum ada pembayaran bila
+            // supplier diganti — dijaga purchaseSupplierChangeDecision).
+            supplierId: validated.supplierId,
             totalDebt: grandTotal,
             paidAmount: preservedPaid,
             remainingDebt,
@@ -865,11 +887,27 @@ export async function updatePurchase(input: UpdatePurchaseInput, externalSession
       // pembayaran awal yang berlaku (effectivePaid) — cermin
       // createPurchase di atas. Tanpa ini, edit PO yang mengubah
       // pembayaran awal membuat kas tidak cocok.
+      // Baris kas awal hanya bagian yang BUKAN cicilan: cicilan utang
+      // supplier sudah punya baris kas sendiri, jadi memakai
+      // effectivePaid utuh (DP + cicilan) menggandakan kas keluar.
+      const installmentsPaid = existingDebt
+        ? Number(
+            (
+              await tx.debtPayment.aggregate({
+                where: { supplierDebtId: existingDebt.id },
+                _sum: { amount: true },
+              })
+            )._sum.amount ?? 0
+          )
+        : 0;
       await adjustPurchaseCashMovement(tx, {
         poNumber: existingPurchase.poNumber,
-        // Number(): effectivePaid bisa terinfer unknown di sandbox tsc
-        // (validated.paidAmount) — di runtime ini sudah number.
-        newCashOutAmount: Number(effectivePaid),
+        newCashOutAmount: existingDebt
+          ? purchaseInitialCashOutOnEdit({
+              preservedPaid,
+              installmentsPaid,
+            })
+          : Number(effectivePaid),
         userId,
       });
 

@@ -32,6 +32,8 @@ import {
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
 import { pointsEarnedForSale } from "@/lib/pure/points";
+import { applySaleEditSnapshots } from "@/lib/pure/checkout";
+import { salesmanFeeSnapshot } from "@/lib/utils/salesman-fee";
 import { creditDueDate, witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { nextInvoiceNumber } from "@/lib/pure/invoice-number";
 import {
@@ -300,7 +302,12 @@ async function createSaleOnce(data: CreateSaleInput, externalSession?: AuthSessi
         // BUKAN UMUM, dan grandTotal > 0; poin = floor(grandTotal /
         // pointsRupiahPerPoint). Dihitung sekali, dipakai ulang di C2.
         const pointsSetting = await tx.storeSetting.findFirst({
-          select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+          select: {
+            pointsEnabled: true,
+            pointsRupiahPerPoint: true,
+            salesmanFeeEnabled: true,
+            salesmanFeePercent: true,
+          },
         });
         // Tidak ada baris pengaturan = pakai default schema (aktif, Rp 10.000/poin).
         const pointsEarned = pointsEarnedForSale({
@@ -339,6 +346,9 @@ async function createSaleOnce(data: CreateSaleInput, externalSession?: AuthSessi
             // salesman tercatat
             // internal saja — TIDAK PERNAH dicetak di invoice/struk/DO.
             salesmanId: validated.salesmanId || null,
+            // Snapshot fee saat dijual: mengubah persen global belakangan
+            // tidak mengubah fee invoice ini.
+            ...(validated.salesmanId ? salesmanFeeSnapshot(pointsSetting) : {}),
             // OPTIMASI: Simpan item langsung di sini (Nested Create)
             saleItems: {
               create: saleItemsData
@@ -539,6 +549,26 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
     } catch (e) {
       return { success: false, error: e instanceof Error ? e.message : "Item tidak valid." };
     }
+    // Edit tidak me-repricing invoice lama: baris produk+satuan yang sama
+    // mempertahankan harga jual & snapshot HPP saat transaksi dibuat,
+    // walau harga master sudah berubah. Item baru memakai harga master.
+    prepared = applySaleEditSnapshots(
+      prepared,
+      existingSale.saleItems.map(
+        (item: {
+          productId: string;
+          unitId: string;
+          unitPrice: unknown;
+          buyPrice: unknown;
+        }) => ({
+        productId: item.productId,
+        unitId: item.unitId,
+        unitPrice: Number(item.unitPrice),
+          buyPrice: Number(item.buyPrice),
+        })
+      )
+    );
+    const isAutoSaleEdit = existingSale.origin === "AUTO_DO";
     // FIX AUDIT (9 Des 2026, LOG-104): cap pajak 25% dari total
     // hitung-ulang (cermin createSale di atas; refine Zod memakai total
     // kiriman klien sehingga bisa di-bypass).
@@ -626,8 +656,10 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
       stockDiff.set(pId, (stockDiff.get(pId) || 0) + qtyPrimary);
     }
 
-    // Verify stock availability
-    for (const [pId, diffQty] of stockDiff.entries()) {
+    // Verify stock availability. Penjualan otomatis DO (AUTO_DO) tidak
+    // memotong stok saat edit — stok baru dipotong saat DO DELIVERED
+    // sebesar qty terbaru — jadi cek & potong selisih dilewati.
+    for (const [pId, diffQty] of isAutoSaleEdit ? [] : stockDiff.entries()) {
         if (diffQty > 0) {
             const product = productMap.get(pId);
             if (!product) return { success: false, error: `Produk tidak ditemukan` };
@@ -637,9 +669,8 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
         }
     }
 
-    // 3. Prepare new Sale Items
-    // FIX AUDIT (9 Des 2026, LOG-103): edit menulis ulang semua baris,
-    // jadi snapshot HPP ikut dihitung ulang dari harga beli saat edit.
+    // 3. Prepare new Sale Items (snapshot harga/HPP lama dipertahankan
+    // oleh applySaleEditSnapshots di atas).
     const saleItemsData = prepared.lines.map((item) => ({
       productId: item.productId,
       unitId: item.unitId,
@@ -654,7 +685,6 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
     // origin, bukan lagi prefix "Auto-Invoice DO:" di notes. Edit TIDAK
     // BOLEH menghapus prefix itu dari tampilan — tapi keputusan memakai
     // origin, jadi guard tetap benar walau notes diedit manual.
-    const isAutoSaleEdit = existingSale.origin === "AUTO_DO";
     const autoSalePrefix = isAutoSaleEdit
       ? (existingSale.notes?.match(/^Auto-Invoice DO:\s*\S+\.\s*/)?.[0] ?? "Auto-Invoice DO: ")
       : "";
@@ -714,7 +744,7 @@ export async function updateSale(saleId: string, data: CreateSaleInput, external
 
         // D. Stock update & StockMovement Log (selisih dalam satuan utama;
         // penambahan dicek atomik supaya tidak minus kalau stok berubah bersamaan)
-        for (const [pId, diffQty] of stockDiff.entries()) {
+        for (const [pId, diffQty] of isAutoSaleEdit ? [] : stockDiff.entries()) {
             if (diffQty !== 0) {
                 if (diffQty > 0) {
                   const product = checkoutProducts.find((p) => p.id === pId);

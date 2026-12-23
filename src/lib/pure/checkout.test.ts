@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   prepareCheckoutItems,
+  applySaleEditSnapshots,
   computeGrandTotal,
   validatePaymentAndChange,
   toPrimaryQuantity,
@@ -261,5 +262,45 @@ describe("snapshot HPP — SaleItem.buyPrice (LOG-103, audit ronde 3)", () => {
       unitNames
     );
     expect(lines[0].buyPrice).toBe(0);
+  });
+});
+
+describe("applySaleEditSnapshots (edit penjualan tidak me-repricing invoice lama)", () => {
+  it("harga master naik: edit tanpa ubah item -> total & HPP tetap lama", () => {
+    const product = semen();
+    // Master sekarang: Sak Rp90.000, beli Rp70.000 (naik dari 80rb/60rb).
+    product.productUnits = product.productUnits.map((u) =>
+      u.isPrimary ? { ...u, sellPrice: 90000, buyPrice: 70000 } : u
+    );
+    const prepared = prepareCheckoutItems(
+      [{ productId: "p-semen", productUnitId: product.productUnits[0].id, quantity: 2 }],
+      [product],
+      unitNames
+    );
+    expect(prepared.totalAmount).toBe(180000);
+    const edited = applySaleEditSnapshots(prepared, [
+      { productId: "p-semen", unitId: "u-sak", unitPrice: 80000, buyPrice: 60000 },
+    ]);
+    expect(edited.totalAmount).toBe(160000);
+    expect(edited.lines[0].unitPrice).toBe(80000);
+    expect(edited.lines[0].buyPrice).toBe(60000);
+  });
+
+  it("qty berubah: tetap harga lama; item baru memakai harga master", () => {
+    const product = semen();
+    const prepared = prepareCheckoutItems(
+      [
+        { productId: "p-semen", productUnitId: product.productUnits[0].id, quantity: 3 },
+      ],
+      [product],
+      unitNames
+    );
+    const edited = applySaleEditSnapshots(prepared, [
+      { productId: "p-semen", unitId: "u-sak", unitPrice: 75000, buyPrice: 55000 },
+    ]);
+    expect(edited.totalAmount).toBe(225000);
+    // Tanpa baris lama yang cocok, hasil prepare tidak berubah.
+    const fresh = applySaleEditSnapshots(prepared, []);
+    expect(fresh.totalAmount).toBe(prepared.totalAmount);
   });
 });

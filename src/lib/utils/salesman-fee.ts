@@ -21,3 +21,24 @@ export function calcSalesmanFee(
   const amount = enabled ? Math.floor((grandTotal * percent) / 100) : 0;
   return { enabled, percent, amount };
 }
+
+/**
+ * Snapshot fee salesman saat penjualan DIBUAT (20 Des 2026), disimpan ke
+ * kolom yang sudah ada Sale.salesmanFeeEnabled / salesmanFeePercent.
+ *
+ * Tanpa snapshot, mengubah persen global mengubah fee semua invoice
+ * lama secara retroaktif. Dengan snapshot, persen invoice lama tetap
+ * seperti saat dijual. Saklar global tetap master: global dimatikan
+ * -> semua fee Rp0 (aturan lama calcSalesmanFee dipertahankan), dan
+ * penjualan yang dibuat saat global mati tidak tiba-tiba berfee saat
+ * global dihidupkan belakangan.
+ */
+export function salesmanFeeSnapshot(setting: {
+  salesmanFeeEnabled?: boolean | null;
+  salesmanFeePercent?: number | null;
+} | null | undefined): { salesmanFeeEnabled: boolean; salesmanFeePercent: number } {
+  return {
+    salesmanFeeEnabled: setting?.salesmanFeeEnabled ?? false,
+    salesmanFeePercent: setting?.salesmanFeePercent ?? 2,
+  };
+}

@@ -24,6 +24,7 @@ import {
   withUniqueRetry,
 } from "@/lib/utils/stock-units";
 import { pointsEarnedForSale } from "@/lib/pure/points";
+import { salesmanFeeSnapshot } from "@/lib/utils/salesman-fee";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { nextInvoiceNumber } from "@/lib/pure/invoice-number";
 import {
@@ -684,7 +685,12 @@ export async function POST(request: NextRequest) {
             // disimpan di Sale.pointsEarned. Syarat & rumus sama seperti
             // createSale.
             const pointsSetting = await tx.storeSetting.findFirst({
-              select: { pointsEnabled: true, pointsRupiahPerPoint: true },
+              select: {
+                pointsEnabled: true,
+                pointsRupiahPerPoint: true,
+                salesmanFeeEnabled: true,
+                salesmanFeePercent: true,
+              },
             });
             const earned = pointsEarnedForSale({
               paymentMethod: paymentMethod as PaymentMethod,
@@ -700,6 +706,8 @@ export async function POST(request: NextRequest) {
                 customerId: customer.id,
                 cashierId: actorId,
                 salesmanId: salesmanId || null,
+                // Snapshot fee saat dijual.
+                ...(salesmanId ? salesmanFeeSnapshot(pointsSetting) : {}),
                 pointsEarned: earned,
                 totalAmount: prepared.totalAmount,
                 discount: totals.discount,

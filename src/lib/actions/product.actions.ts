@@ -18,6 +18,7 @@ import {
   confirmR2Files,
   deleteR2FileByUrl,
 } from "@/lib/utils/r2-tracking";
+import { productUnitChangeBlocker } from "@/lib/pure/edit-guards";
 
 //    GENERATE PRODUCT CODE   
 async function generateProductCode(tx: Prisma.TransactionClient = prisma): Promise<string> {
@@ -633,6 +634,50 @@ export async function updateProduct(id: string, data: UpdateProductInput) {
           error: `Produk dengan barcode "${validatedData.barcode}" sudah ada!`,
         };
       }
+    }
+
+    // Penjaga satuan: stok dihitung dalam satuan utama dan PO/DO
+    // tertunda membaca satuan master saat terima/kirim. Mengganti
+    // satuan utama saat stok ada menafsir ulang angka stok; menghapus/
+    // mengubah konversi satuan dokumen tertunda membuat terima/kirim
+    // mentok. Tolak dengan pesan jelas, jangan diam-diam merusak.
+    if (validatedData.units) {
+      const [pendingPurchaseItems, pendingDeliveryItems] = await Promise.all([
+        prisma.purchaseItem.findMany({
+          where: {
+            productId: id,
+            purchase: { status: { in: ["PENDING", "PARTIAL"] } },
+          },
+          select: { unitId: true },
+        }),
+        prisma.deliveryItem.findMany({
+          where: {
+            productId: id,
+            deliveryOrder: { status: { in: ["PENDING", "IN_TRANSIT"] } },
+          },
+          select: { unitId: true },
+        }),
+      ]);
+      const blocker = productUnitChangeBlocker({
+        oldUnits: existingProduct.productUnits.map(
+          (u: { unitId: string; conversionValue: unknown; isPrimary: boolean }) => ({
+          unitId: u.unitId,
+          conversionValue: Number(u.conversionValue),
+            isPrimary: u.isPrimary,
+          })
+        ),
+        newUnits: validatedData.units.map(
+          (u: { unitId: string; conversionValue: unknown; isPrimary: boolean }) => ({
+          unitId: u.unitId,
+          conversionValue: Number(u.conversionValue),
+            isPrimary: u.isPrimary,
+          })
+        ),
+        currentStock: existingProduct.currentStock,
+        pendingPurchaseUnitIds: pendingPurchaseItems.map((i: { unitId: string }) => i.unitId),
+        pendingDeliveryUnitIds: pendingDeliveryItems.map((i: { unitId: string }) => i.unitId),
+      });
+      if (blocker) return { success: false, error: blocker };
     }
 
     // FIX (22 Nov 2026, R2): catat gambar lama SEBELUM diganti — update
