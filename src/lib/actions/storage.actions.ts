@@ -11,6 +11,7 @@ import {
   extractTagKeys,
   sweepStalePending,
 } from "@/lib/utils/r2-tracking";
+import { r2FileDeleteRejection } from "@/lib/pure/storage-guard";
 
 // Kuota gratis Cloudflare R2: 10 GB penyimpanan.
 const R2_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
@@ -230,6 +231,15 @@ export async function deleteR2FileAction(r2Key: string, force = false) {
     await requireStorageAdmin();
     if (!r2Key) return { success: false, error: "Key file wajib diisi." };
 
+    // File yang masih terpasang ke pemiliknya (ACTIVE) tidak boleh
+    // dihapus dari sini — termasuk mode force yang menghapus jejak DB.
+    const tracked = await prisma.r2File.findFirst({
+      where: { OR: [{ r2Key }, { url: r2Key }] },
+      select: { status: true },
+    });
+    const rejection = r2FileDeleteRejection(tracked?.status);
+    if (rejection) return { success: false, error: rejection };
+
     const ok = await deleteR2FileByUrl(r2Key);
     if (ok) {
       revalidatePath("/dashboard/storage");
@@ -263,11 +273,23 @@ export async function deleteOrphanR2Files(keys: string[]) {
     await requireStorageAdmin();
     const checked = validateR2KeyList(keys);
     if (!checked.ok) return { success: false, error: checked.error };
-    const res = await deleteR2FilesByKeys(checked.keys);
+    // Nama fungsinya "file yatim", tapi key dari klien bebas: saring
+    // file yang masih ACTIVE (terpasang ke pemilik) supaya tidak ikut
+    // terhapus massal.
+    const activeRows = await prisma.r2File.findMany({
+      where: { r2Key: { in: checked.keys }, status: "ACTIVE" },
+      select: { r2Key: true },
+    });
+    const activeKeys = new Set(activeRows.map((r: { r2Key: string }) => r.r2Key));
+    const deletableKeys = checked.keys.filter((k) => !activeKeys.has(k));
+    const res =
+      deletableKeys.length > 0
+        ? await deleteR2FilesByKeys(deletableKeys)
+        : { deleted: 0, failed: 0 };
     revalidatePath("/dashboard/storage");
     return {
       success: true,
-      message: `Berhasil menghapus ${res.deleted} file dari R2.${res.failed > 0 ? ` ${res.failed} gagal — lihat status DELETE_FAILED.` : ""}`,
+      message: `Berhasil menghapus ${res.deleted} file dari R2.${res.failed > 0 ? ` ${res.failed} gagal — lihat status DELETE_FAILED.` : ""}${activeKeys.size > 0 ? ` ${activeKeys.size} file dilewati karena masih dipakai (ACTIVE).` : ""}`,
       detail: res,
     };
   } catch (error) {

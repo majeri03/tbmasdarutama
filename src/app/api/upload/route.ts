@@ -10,6 +10,8 @@ import {
   extractR2Filename,
   fetchWorkerWithTimeout,
 } from "@/lib/utils/storage";
+import prisma from "@/lib/prisma";
+import { r2FileDeleteRejection } from "@/lib/pure/storage-guard";
 
 // Only need Worker URL
 const WORKER_URL = process.env.CLOUDFLARE_WORKER_URL;
@@ -274,6 +276,17 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "Nama file tidak valid" }, { status: 400 });
     }
     filename = r2Key;
+
+    // File yang masih terpasang ke pemiliknya (ACTIVE) tidak boleh
+    // dihapus lewat jalur ini — lepas dulu dari pemiliknya.
+    const tracked = await prisma.r2File.findUnique({
+      where: { r2Key },
+      select: { status: true },
+    });
+    const rejection = r2FileDeleteRejection(tracked?.status);
+    if (rejection) {
+      return NextResponse.json({ error: rejection }, { status: 409 });
+    }
 
     // Call Cloudflare Worker delete endpoint
     // FIX (22 Nov 2026, pentest L3): sebelumnya respons SELALU success:true

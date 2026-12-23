@@ -4,6 +4,7 @@ import { hasMinimumRole } from "@/lib/utils/role";
 import prisma from "@/lib/prisma";
 import { extractR2Filename } from "@/lib/utils/storage";
 import { deleteR2FileByUrl } from "@/lib/utils/r2-tracking";
+import { cleanupDaysRejection } from "@/lib/pure/storage-guard";
 
 // Alias helper for consistency
 const extractFilenameFromUrl = extractR2Filename;
@@ -314,18 +315,12 @@ export async function GET() {
  * POST /api/storage/cleanup
  * Menghapus kumpulan gambar sesuai kategori target untuk menghemat kuota Cloudflare R2 10GB.
  *
- * PENTEST FIX (22 Nov 2026, M14 + L2 + L5):
- * - Role check denylist (role === "KASIR") diganti allowlist ADMIN+.
- * - olderThanDays WAJIB bilangan bulat 0-365 untuk SEMUA target destruktif
- *   (termasuk ALL_PRODUCTS / PRODUCT_CATEGORY / HERO_IMAGES yang dulu tidak
- *   butuh itu sama sekali). Nilai -1 dulu menghasilkan cutoff di masa
- *   depan sehingga SEMUA bukti ikut terhapus.
- * - FIX (26 Nov 2026, WS-8): 0 = eksplisit "semua umur" (hapus semua file
- *   target tanpa batas umur) — dipakai tombol "Hapus Semua" di APK yang
- *   memang berniat menghapus semuanya. Yang tetap dilarang adalah
- *   olderThanDays yang HILANG (undefined): tanpa parameter itu request
- *   ditolak 400, supaya penghapusan massal tidak pernah terjadi karena
- *   parameter yang lupa dikirim.
+ * - Hanya SUPER_ADMIN: cleanup menghapus file yang masih terpasang
+ *   (foto produk, bukti kirim/bayar, hero).
+ * - olderThanDays WAJIB bilangan bulat 30-365 untuk SEMUA target
+ *   destruktif. Nilai 0 ("semua umur", dulu dipakai tombol "Hapus
+ *   Semua" APK) sekarang ditolak: satu klik tidak boleh menghapus
+ *   file yang baru dipakai hari itu juga.
  * - Baris DB hanya dihapus untuk file yang R2-nya benar-benar terhapus.
  *   Kalau hapus R2 gagal, baris dipertahankan + file ditandai
  *   DELETE_FAILED (bisa di-retry dari halaman Penyimpanan).
@@ -337,10 +332,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Role check: Admin / Super Admin only (allowlist, bukan denylist).
-    if (!hasMinimumRole(session, "ADMIN")) {
+    // Cleanup massal menghapus file yang masih terpasang (foto produk,
+    // bukti kirim/bayar, hero) — hanya SUPER_ADMIN. ADMIN tetap bisa
+    // melihat statistik (GET di atas).
+    if (!hasMinimumRole(session, "SUPER_ADMIN")) {
       return NextResponse.json(
-        { error: "Hanya Admin / Super Admin yang dapat membersihkan penyimpanan." },
+        { error: "Hanya Super Admin yang dapat menjalankan cleanup massal penyimpanan." },
         { status: 403 }
       );
     }
@@ -356,23 +353,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // olderThanDays wajib untuk semua target destruktif.
-    // 0 = eksplisit "semua umur" (hapus semua file target, tanpa batas
-    // umur) — hanya dari tombol "Hapus Semua" yang sudah dikonfirmasi
-    // pengguna. 1–365 = hanya file yang dibuat lebih dari N hari lalu.
-    // Yang dilarang adalah olderThanDays yang HILANG (undefined): tanpa
-    // parameter itu request ditolak, supaya penghapusan massal tidak
-    // pernah terjadi karena parameter yang lupa dikirim.
+    // olderThanDays wajib untuk semua target destruktif, minimum 30
+    // hari: nilai 0 ("semua umur") dulu membuat satu klik menghapus
+    // seluruh file target termasuk yang baru dipakai hari itu juga.
     const days = Number(olderThanDays);
-    if (!Number.isInteger(days) || days < 0 || days > 365) {
-      return NextResponse.json(
-        { error: "olderThanDays wajib diisi bilangan bulat 0–365 (hari); 0 berarti semua umur." },
-        { status: 400 }
-      );
+    const daysRejection = cleanupDaysRejection(days);
+    if (daysRejection) {
+      return NextResponse.json({ error: daysRejection }, { status: 400 });
     }
     const cutoffDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-    // Label umur untuk pesan sukses (days = 0 bukan "lebih dari 0 hari").
-    const ageLabel = days === 0 ? "semua umur" : `lebih dari ${days} hari`;
+    const ageLabel = `lebih dari ${days} hari`;
 
     let deletedCount = 0;
     let skippedCount = 0; // baris DB dihapus tapi nilainya bukan file R2

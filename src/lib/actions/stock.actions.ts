@@ -275,7 +275,11 @@ export async function createStockAdjustment(input: StockAdjustmentInput) {
             type: movementType,
             quantity: movementQty,
             referenceType: safeReferenceType,
-            referenceId: validated.referenceId,
+            // referenceId dari klien TIDAK pernah disimpan: dulu bebas
+            // diisi saleId orang lain sehingga deteksi potong-stok DO
+            // mengira penjualan sudah memotong stok. Adjustment manual
+            // tidak punya dokumen sumber, jadi selalu null.
+            referenceId: null,
             notes: validated.notes,
             createdById: session.user.id,
           },

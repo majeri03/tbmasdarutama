@@ -33,6 +33,10 @@ import {
 } from "@/lib/utils/stock-units";
 import { nextInvoiceNumber, invoiceNumberSuffix } from "@/lib/pure/invoice-number";
 import { deliveryItemsFromSaleItems } from "@/lib/pure/delivery-reconciliation";
+import {
+  manualDeliveryOrderRejection,
+  SALE_DEDUCTION_REFERENCE_TYPES,
+} from "@/lib/pure/do-manual-guard";
 
 // WS-4 (26 Nov 2026): plat kendaraan adalah TURUNAN sopir — DO tidak
 // boleh menyimpan sopir A dengan plat sopir B. API create DO hanya
@@ -555,6 +559,17 @@ async function createDeliveryOrderOnce(input: CreateDeliveryOrderInput, external
       // 2. VALIDASI STOK (FIX QA B-1: konversi DIBAGI ke satuan utama, agregat
       // per produk supaya 2 baris produk yang sama tidak lolos sendiri-sendiri)
       {
+        // DO manual selalu menjadi auto-invoice CREDIT + piutang, jadi
+        // pelanggan UMUM ditolak (tunai saja lewat penjualan dulu) dan
+        // produk nonaktif/terhapus tidak boleh keluar. DO terikat
+        // penjualan tidak melewati penjaga ini.
+        const manualCustomer = await prisma.customer.findUnique({
+          where: { id: validated.customerId },
+          select: { type: true },
+        });
+        if (!manualCustomer) {
+          return { success: false, error: "Pelanggan tidak ditemukan." };
+        }
         const productIds = Array.from(new Set(effectiveItems.map((it) => it.productId)));
         const checkProducts = await prisma.product.findMany({
           where: { id: { in: productIds } },
@@ -562,9 +577,16 @@ async function createDeliveryOrderOnce(input: CreateDeliveryOrderInput, external
             id: true,
             name: true,
             currentStock: true,
+            isActive: true,
+            deletedAt: true,
             productUnits: { include: { unit: true } },
           },
         });
+        const manualRejection = manualDeliveryOrderRejection({
+          customerType: manualCustomer.type,
+          products: checkProducts,
+        });
+        if (manualRejection) return { success: false, error: manualRejection };
         const needByProduct = new Map<string, number>();
         for (const item of effectiveItems) {
           const product = checkProducts.find((p) => p.id === item.productId);
@@ -1018,13 +1040,16 @@ export async function updateDeliveryStatus(input: UpdateDeliveryStatusInput, ext
         // penuh DO tetap berlaku seperti dulu.
         let saleAlreadyDeducted = false;
         if (deliveryOrder.saleId) {
-          // Round 2 P5 (d, WEB-LOG-10): tidak lagi memakai daftar
-          // string referenceType — referenceId (= sale) + type OUT sudah
-          // menentukan (lihat komentar yang sama di bot delivery-orders).
+          // Hanya movement OUT berlabel Sale/POS_SALE yang membuktikan
+          // penjualan sudah memotong stok saat dibuat. Movement lain
+          // ber-referenceId saleId (edit penjualan, adjustment manual
+          // lama yang referenceId-nya bebas diisi klien) tidak boleh
+          // membuat DO melewatkan potongan stoknya.
           const saleMovements = await tx.stockMovement.findMany({
             where: {
               referenceId: deliveryOrder.saleId,
               type: "OUT",
+              referenceType: { in: [...SALE_DEDUCTION_REFERENCE_TYPES] },
             },
             select: { id: true },
             take: 1,
@@ -1731,6 +1756,22 @@ export async function deleteDeliveryPhoto(
     // hanya dengan menebak photoId.
     if (deliveryOrderId && photo.deliveryOrderId !== deliveryOrderId) {
       return { success: false, error: "Foto ini bukan milik Surat Jalan tersebut" };
+    }
+
+    // Bukti surat jalan yang sudah TERKIRIM adalah bukti pengiriman:
+    // kasir tidak boleh menghapusnya (ADMIN+ masih bisa bila memang
+    // salah foto). Sebelum terkirim kasir tetap boleh memperbaiki.
+    if (session.user.role === "KASIR") {
+      const ownerOrder = await prisma.deliveryOrder.findUnique({
+        where: { id: photo.deliveryOrderId },
+        select: { status: true },
+      });
+      if (ownerOrder?.status === "DELIVERED") {
+        return {
+          success: false,
+          error: "Foto bukti surat jalan yang sudah terkirim tidak bisa dihapus kasir. Minta ADMIN bila memang salah foto.",
+        };
+      }
     }
 
     // FIX (22 Nov 2026, R2): hapus R2 DULU, baru baris DB. Sebelumnya

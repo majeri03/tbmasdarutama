@@ -964,14 +964,15 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         400
       );
 
-    // M-4 (web): hutang yang sudah ada cicilannya tidak boleh dibatalkan
-    // diam-diam — cicilan itu uang yang sudah masuk.
+    // Bot tetap lebih ketat dari web: kredit yang sudah dibayar
+    // sebagian hanya boleh dibatalkan lewat web (entri pembalik
+    // kas/cicilan/poin ada di cancelSale web).
     const paidDebt = sale.customerDebts.find(
       (d) => Number(d.paidAmount) > 0
     );
     if (paidDebt) {
       return botErr(
-        `Tidak dapat membatalkan: hutang ini sudah dibayar Rp ${Number(paidDebt.paidAmount).toLocaleString("id-ID")}. Hapus pembayaran dulu di menu Hutang.`,
+        `Tidak dapat membatalkan lewat bot: hutang ini sudah dibayar Rp ${Number(paidDebt.paidAmount).toLocaleString("id-ID")}. Batalkan lewat web supaya uang yang sudah masuk dikembalikan lewat entri pembalik.`,
         400
       );
     }

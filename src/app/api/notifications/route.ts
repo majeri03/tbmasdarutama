@@ -18,9 +18,14 @@ function notificationScopeWhere(session: { user: { id: string; role: string } })
   return {
     OR: [
       { userId: session.user.id },
-      { role: userRole },
-      { role: null }, // broadcast umum selalu terlihat oleh semua staff
-      ...(userRole === "SUPER_ADMIN" ? [{ role: "ADMIN" as Role }] : []),
+      // Baris bersama lama saja (userId kosong). Dulu { role: null }
+      // tanpa syarat userId ikut menangkap notifikasi PERSONAL orang
+      // lain, karena baris personal memang role-nya null.
+      { userId: null, role: userRole },
+      { userId: null, role: null }, // broadcast umum untuk semua staff
+      ...(userRole === "SUPER_ADMIN"
+        ? [{ userId: null, role: "ADMIN" as Role }]
+        : []),
     ],
   };
 }
@@ -199,7 +204,13 @@ export async function DELETE(request: NextRequest) {
     const clearRead = searchParams.get("clearRead") === "true";
     const olderThanDays = searchParams.get("olderThanDays");
 
-    const baseWhere: Prisma.NotificationWhereInput = notificationScopeWhere(session);
+    // Hapus hanya baris milik sendiri: menghapus baris bersama lama
+    // menghilangkan notifikasi itu untuk semua orang. SUPER_ADMIN
+    // tetap boleh membersihkan baris bersama.
+    const baseWhere: Prisma.NotificationWhereInput =
+      session.user.role === "SUPER_ADMIN"
+        ? notificationScopeWhere(session)
+        : { userId: session.user.id };
 
     if (id) {
       // SECURITY FIX (Nov 2026, H5): sama seperti PATCH — hapus hanya kalau

@@ -12,6 +12,11 @@ import {
   witaTomorrowStartUtc,
   witaDateLabel,
 } from '@/lib/pure/wita-days';
+import {
+  kasirSafeNotificationBody,
+  kasirSafeNotificationParams,
+  notificationTargetRoles,
+} from '@/lib/pure/notification-scope';
 
 const expo = new Expo();
 
@@ -75,30 +80,66 @@ export class NotificationService {
         );
       }
 
-      // 1. Simpan ke database (id deterministik bila dedupId diisi).
-      let saved: { id: string };
-      try {
-        saved = await prisma.notification.create({
-          data: {
-            ...(options.dedupId ? { id: options.dedupId } : {}),
-            userId: options.userId ?? null,
-            role: effectiveRole,
-            title: options.title,
-            body: options.body,
-            type: options.type,
-            screen: options.screen ?? null,
-            params: (options.params as Prisma.InputJsonValue) ?? undefined,
-            isRead: false,
-          },
-          select: { id: true },
-        });
-      } catch (err) {
-        if (options.dedupId && isUniqueViolation(err)) {
-          // Pemicu lain yang bersamaan sudah membuat baris ini — bukan
-          // error, tapi duplikat yang berhasil dicegah (LOG-407).
-          return { delivered: 0, failed: 0, attempted: 0, duplicate: true };
+      // 1. Simpan ke database: SATU BARIS PER PENGGUNA penerima, supaya
+      // isRead benar-benar per pengguna (dulu satu baris bersama per
+      // role: satu kasir menandai dibaca, semua kasir ikut terbaca).
+      // Tanpa tabel baru/migrasi. Bila tidak ada pengguna aktif di role
+      // tujuan, simpan satu baris bersama seperti dulu supaya catatannya
+      // tidak hilang. Id deterministik per pengguna bila dedupId diisi.
+      const targetRoles = notificationTargetRoles(effectiveRole) as Role[];
+      const recipients = options.userId
+        ? [{ id: options.userId }]
+        : await prisma.user.findMany({
+            where: { role: { in: targetRoles }, isActive: true },
+            select: { id: true },
+          });
+      const rowIdByUser = new Map<string, string>();
+      let saved: { id: string } | null = null;
+      let duplicateRows = 0;
+      const rowTargets: Array<{ userId: string | null; role: Role | null }> =
+        recipients.length > 0
+          ? recipients.map((r: { id: string }) => ({ userId: r.id, role: null }))
+          : [{ userId: null, role: effectiveRole }];
+      for (const target of rowTargets) {
+        try {
+          const row = await prisma.notification.create({
+            data: {
+              ...(options.dedupId
+                ? {
+                    id: target.userId
+                      ? `${options.dedupId}:${target.userId}`
+                      : options.dedupId,
+                  }
+                : {}),
+              userId: target.userId,
+              role: target.role,
+              title: options.title,
+              body: options.body,
+              type: options.type,
+              screen: options.screen ?? null,
+              params: (options.params as Prisma.InputJsonValue) ?? undefined,
+              isRead: false,
+            },
+            select: { id: true },
+          });
+          if (!saved) saved = row;
+          if (target.userId) rowIdByUser.set(target.userId, row.id);
+        } catch (err) {
+          if (options.dedupId && isUniqueViolation(err)) {
+            duplicateRows++;
+            continue;
+          }
+          throw err;
         }
-        throw err;
+      }
+      if (!saved) {
+        // Semua baris sudah dibuat pemicu lain yang bersamaan (LOG-407).
+        return { delivered: 0, failed: 0, attempted: 0, duplicate: true };
+      }
+      if (duplicateRows > 0) {
+        console.warn(
+          `[NotificationService] ${duplicateRows} baris notifikasi sudah ada (dedup), sisanya dibuat baru.`,
+        );
       }
 
       // 2. Query target tokens + pemiliknya (untuk badge per user).
@@ -121,9 +162,9 @@ export class NotificationService {
           tokenOwner.set(u.expoPushToken, { userId: u.id, role: u.role as Role });
         }
       } else {
-        const targetRoles: Role[] = options.role
-          ? (options.role === 'ADMIN' ? ['SUPER_ADMIN', 'ADMIN', 'KASIR'] : [options.role, 'SUPER_ADMIN'])
-          : ['SUPER_ADMIN', 'ADMIN', 'KASIR'];
+        // Role ADMIN hanya SUPER_ADMIN + ADMIN — KASIR tidak lagi
+        // menerima push admin berisi nama + nominal (LOG-414).
+        const targetRoles: Role[] = notificationTargetRoles(options.role) as Role[];
         const devs = await prisma.deviceToken.findMany({
           where: { user: { role: { in: targetRoles }, isActive: true } },
           select: { token: true, userId: true, user: { select: { role: true } } },
@@ -168,9 +209,13 @@ export class NotificationService {
             where: {
               OR: [
                 { userId: owner },
-                { role: ownerRole },
-                { role: null },
-                ...(ownerRole === 'SUPER_ADMIN' ? [{ role: 'ADMIN' as Role }] : []),
+                // Baris bersama lama saja: userId kosong. Baris personal
+                // orang lain (role null) tidak boleh ikut terhitung.
+                { userId: null, role: ownerRole },
+                { userId: null, role: null },
+                ...(ownerRole === 'SUPER_ADMIN'
+                  ? [{ userId: null, role: 'ADMIN' as Role }]
+                  : []),
               ],
               isRead: false,
             },
@@ -185,16 +230,22 @@ export class NotificationService {
       const messages: ExpoPushMessage[] = validTokens.map((token) => {
         const owner = tokenOwner.get(token);
         const badge = owner ? badgeByUser.get(owner.userId) : undefined;
+        // Push ke KASIR tanpa nominal/nama sensitif (LOG-414).
+        const isKasir = owner?.role === 'KASIR';
         return {
           to: token,
           sound: 'masdar_utama.mp3',
           title: options.title,
-          body: options.body,
+          body: isKasir
+            ? kasirSafeNotificationBody(options.type, options.body)
+            : options.body,
           data: {
-            id: saved.id,
+            id: (owner && rowIdByUser.get(owner.userId)) || saved.id,
             type: options.type,
             screen: options.screen ?? 'NotificationCenter',
-            params: options.params ?? {},
+            params: isKasir
+              ? kasirSafeNotificationParams(options.params)
+              : (options.params ?? {}),
             ...(options.dedupKey ? { dedupKey: options.dedupKey } : {}),
           },
           channelId: options.channelId ?? 'masdar_channel_v3',
@@ -245,7 +296,10 @@ export class NotificationService {
       // Bila tidak ada token sama sekali (langkah 2), baris dipertahankan
       // supaya tetap terbaca di lonceng web.
       if (delivered === 0 && failed > 0) {
-        await prisma.notification.delete({ where: { id: saved.id } }).catch(() => {});
+        const createdIds = [saved.id, ...rowIdByUser.values()];
+        await prisma.notification
+          .deleteMany({ where: { id: { in: Array.from(new Set(createdIds)) } } })
+          .catch(() => {});
         return { delivered: 0, failed, attempted: validTokens.length, duplicate: false };
       }
       return { delivered, failed, attempted: validTokens.length, duplicate: false, notificationId: saved.id };
