@@ -2,10 +2,11 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";  // tambah useCallback
-import { ShoppingCart, Filter, FileText, Pencil, ChevronLeft, ChevronRight } from "lucide-react";  // hapus Download
+import { ShoppingCart, Filter, FileText, Pencil, ChevronLeft, ChevronRight, Download } from "lucide-react";  // hapus Download
 import { useSession } from "next-auth/react";
 import { hasPermission } from "@/lib/utils/role";
 import { getSales } from "@/lib/actions/sale.actions";
+import { buildSalesCsv, downloadCsv } from "@/lib/pure/sales-csv";
 import { SalesStats } from "./_components/SalesStats";
 import { SaleFormModal } from "./_components/SaleFormModal";
 import { SaleViewModal } from "./_components/SaleViewModal";
@@ -173,6 +174,64 @@ export default function SalesPage() {
         setPage(1);
     };
 
+    // Export CSV: SELURUH penjualan yang cocok dengan filter aktif
+    // (semua halaman, diambil per 100 baris), bukan hanya halaman yang
+    // tampil. Kolom sama dengan daftar; tanpa harga beli.
+    const [exportingCsv, setExportingCsv] = useState(false);
+    const handleExportCsv = async () => {
+        setExportingCsv(true);
+        setError("");
+        try {
+            const rows: Parameters<typeof buildSalesCsv>[0] = [];
+            let total = Number.POSITIVE_INFINITY;
+            for (let p = 1; rows.length < total; p++) {
+                const result = await getSales({
+                    search: appliedFilters.search || undefined,
+                    status: (appliedFilters.status || undefined) as SaleStatus | undefined,
+                    paymentMethod: (appliedFilters.paymentMethod || undefined) as PaymentMethod | undefined,
+                    dateFrom: appliedFilters.dateFrom ? new Date(appliedFilters.dateFrom) : undefined,
+                    dateTo: appliedFilters.dateTo ? new Date(appliedFilters.dateTo) : undefined,
+                    page: p,
+                    limit: 100,
+                });
+                if (!result.success || !result.data) {
+                    throw new Error(result.error || "Gagal mengambil data penjualan");
+                }
+                total = result.pagination?.total ?? result.data.length;
+                if (result.data.length === 0) break;
+                for (const sale of result.data) {
+                    rows.push({
+                        invoiceNumber: sale.invoiceNumber,
+                        saleDate: sale.saleDate,
+                        customerName: sale.customer?.name,
+                        cashierName: sale.cashier?.name,
+                        salesmanName: sale.salesman?.name,
+                        status: sale.status,
+                        paymentMethod: sale.paymentMethod,
+                        totalAmount: sale.totalAmount,
+                        discount: sale.discount,
+                        tax: sale.tax,
+                        grandTotal: sale.grandTotal,
+                        paidAmount: sale.paidAmount,
+                    });
+                }
+            }
+            if (rows.length < total) {
+                throw new Error(
+                    `Export belum lengkap: baru ${rows.length} dari ${total} penjualan terbaca. Coba lagi.`
+                );
+            }
+            downloadCsv(
+                `penjualan-${new Date().toISOString().slice(0, 10)}.csv`,
+                buildSalesCsv(rows)
+            );
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Gagal export CSV penjualan");
+        } finally {
+            setExportingCsv(false);
+        }
+    };
+
     const handleShowInvoice = (saleId: string) => {
         setSelectedSaleId(saleId);
         setShowInvoiceModal(true);
@@ -274,6 +333,15 @@ export default function SalesPage() {
                     </button>
                     <button onClick={handleReset} className="btn-secondary">
                         Reset
+                    </button>
+                    <button
+                        onClick={handleExportCsv}
+                        disabled={exportingCsv}
+                        className="btn-secondary disabled:opacity-50"
+                        title="Unduh seluruh penjualan yang cocok dengan filter aktif sebagai CSV"
+                    >
+                        <Download className="w-4 h-4" />
+                        {exportingCsv ? "Menyiapkan CSV..." : "Export CSV"}
                     </button>
                 </div>
             </div>

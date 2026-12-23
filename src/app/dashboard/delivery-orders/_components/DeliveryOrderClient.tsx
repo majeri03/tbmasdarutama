@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Search, Plus, Filter, Calendar } from "lucide-react";
 import { DeliveryStatus } from "@prisma/client";
 import { DeliveryOrderData } from "@/types/delivery-order";
@@ -14,6 +14,7 @@ import { EditDeliveryOrderModal } from "./EditDeliveryOrderModal";
 import { DeleteDeliveryDialog } from "./DeleteDeliveryDialog";
 import { printDeliveryOrder } from "@/lib/utils/delivery-order-generator";
 import { useToast, Toast } from "@/components/ui/toast";
+import { ListPager } from "@/components/ListPager";
 interface DeliveryOrderClientProps {
     // Izin dari server component (page.tsx) — hanya untuk menyembunyikan
     // tombol/opsi yang memang ditolak server, bukan gerbang keamanan.
@@ -32,7 +33,6 @@ export function DeliveryOrderClient({
     canDeleteDeliveryPhoto,
 }: DeliveryOrderClientProps) {
     const [deliveryOrders, setDeliveryOrders] = useState<DeliveryOrderData[]>([]);
-    const [filteredOrders, setFilteredOrders] = useState<DeliveryOrderData[]>([]);
     const [statistics, setStatistics] = useState({
         totalDeliveries: 0,
         inTransit: 0,
@@ -46,6 +46,13 @@ export function DeliveryOrderClient({
     const [statusFilter, setStatusFilter] = useState<DeliveryStatus | "ALL">("ALL");
     const [dateFrom, setDateFrom] = useState("");
     const [dateTo, setDateTo] = useState("");
+    // Pager server: daftar tidak lagi terpotong 50 baris pertama;
+    // pencarian/filter dikirim ke server.
+    const PAGE_SIZE = 20;
+    const [page, setPage] = useState(1);
+    const [totalCount, setTotalCount] = useState(0);
+    const [totalPages, setTotalPages] = useState(1);
+    const firstLoadRef = useRef(true);
 
     // Modal states
     const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -61,20 +68,23 @@ export function DeliveryOrderClient({
     useEffect(() => {
         const q = new URLSearchParams(window.location.search).get("search");
         if (q) setSearchQuery(q);
-        loadData();
     }, []);
 
-    useEffect(() => {
-        filterOrders();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [deliveryOrders, searchQuery, statusFilter, dateFrom, dateTo]);
-
-    const loadData = async () => {
-        setIsLoading(true);
+    const loadData = useCallback(async () => {
+        // Spinner penuh hanya muatan pertama; sesudah itu daftar lama
+        // tetap tampil supaya kolom pencarian tidak kehilangan fokus.
+        if (firstLoadRef.current) setIsLoading(true);
         setLoadError(null);
         try {
             const [ordersResult, statsResult] = await Promise.all([
-                getAllDeliveryOrders(),
+                getAllDeliveryOrders({
+                    search: searchQuery.trim() || undefined,
+                    status: statusFilter === "ALL" ? undefined : statusFilter,
+                    dateFrom: dateFrom ? new Date(dateFrom) : undefined,
+                    dateTo: dateTo ? new Date(dateTo) : undefined,
+                    page,
+                    limit: PAGE_SIZE,
+                }),
                 getDeliveryOrderStatistics(),
             ]);
 
@@ -85,6 +95,13 @@ export function DeliveryOrderClient({
             if (ordersResult.success && ordersResult.data) {
                 setDeliveryOrders(ordersResult.data);
             }
+            if (ordersResult.success && ordersResult.pagination) {
+                setTotalCount(ordersResult.pagination.total);
+                setTotalPages(Math.max(1, ordersResult.pagination.totalPages));
+                if (page > ordersResult.pagination.totalPages && ordersResult.pagination.totalPages > 0) {
+                    setPage(ordersResult.pagination.totalPages);
+                }
+            }
 
             if (statsResult.success && statsResult.data) {
                 setStatistics(statsResult.data);
@@ -93,53 +110,16 @@ export function DeliveryOrderClient({
             console.error("Error loading delivery orders:", error);
             setLoadError("Gagal memuat surat jalan. Periksa koneksi lalu coba lagi.");
         } finally {
+            firstLoadRef.current = false;
             setIsLoading(false);
         }
-    };
+    }, [searchQuery, statusFilter, dateFrom, dateTo, page]);
 
-    const filterOrders = () => {
-        let filtered = [...deliveryOrders];
-
-        // Search filter
-        if (searchQuery) {
-            const query = searchQuery.toLowerCase();
-            filtered = filtered.filter(
-                (order) =>
-                    order.doNumber.toLowerCase().includes(query) ||
-                    order.customer.name.toLowerCase().includes(query) ||
-                    order.customer.code.toLowerCase().includes(query) ||
-                    order.driver?.toLowerCase().includes(query) ||
-                    order.vehicle?.toLowerCase().includes(query)
-            );
-        }
-
-        // Status filter
-        if (statusFilter !== "ALL") {
-            filtered = filtered.filter((order) => order.status === statusFilter);
-        }
-
-        // Date range filter
-        if (dateFrom) {
-            filtered = filtered.filter(
-                (order) =>
-                    new Date(order.deliveryDate) >= new Date(dateFrom)
-            );
-        }
-
-        if (dateTo) {
-            // A-007 (perbaikan logika filter sisi klien): "Sampai tanggal"
-            // harus mencakup seluruh hari itu — new Date("2026-12-09")
-            // = pukul 00:00, jadi DO di tanggal itu ikut terbuang.
-            // Pola yang sama sudah benar di CashClient (akhir hari).
-            const endOfDay = new Date(`${dateTo}T23:59:59.999`);
-            filtered = filtered.filter(
-                (order) =>
-                    new Date(order.deliveryDate) <= endOfDay
-            );
-        }
-
-        setFilteredOrders(filtered);
-    };
+    // Muat ulang saat filter/halaman berubah (pencarian di-debounce).
+    useEffect(() => {
+        const timer = setTimeout(loadData, 300);
+        return () => clearTimeout(timer);
+    }, [loadData]);
 
     const handleView = (order: DeliveryOrderData) => {
         setSelectedOrderId(order.id);
@@ -177,6 +157,7 @@ export function DeliveryOrderClient({
         setStatusFilter("ALL");
         setDateFrom("");
         setDateTo("");
+        setPage(1);
     };
 
     if (isLoading) {
@@ -238,7 +219,7 @@ export function DeliveryOrderClient({
                         <input
                             type="text"
                             value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
                             placeholder="Cari surat jalan..."
                             className="input-field pl-10"
                         />
@@ -249,7 +230,7 @@ export function DeliveryOrderClient({
                         <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400" />
                         <select
                             value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value as DeliveryStatus | "ALL")}
+                            onChange={(e) => { setStatusFilter(e.target.value as DeliveryStatus | "ALL"); setPage(1); }}
                             className="input-field pl-10"
                         >
                             <option value="ALL">Semua Status</option>
@@ -266,7 +247,7 @@ export function DeliveryOrderClient({
                         <input
                             type="date"
                             value={dateFrom}
-                            onChange={(e) => setDateFrom(e.target.value)}
+                            onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
                             className="input-field pl-10"
                             placeholder="Dari tanggal"
                         />
@@ -278,7 +259,7 @@ export function DeliveryOrderClient({
                         <input
                             type="date"
                             value={dateTo}
-                            onChange={(e) => setDateTo(e.target.value)}
+                            onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
                             className="input-field pl-10"
                             placeholder="Sampai tanggal"
                         />
@@ -289,8 +270,7 @@ export function DeliveryOrderClient({
                 {(searchQuery || statusFilter !== "ALL" || dateFrom || dateTo) && (
                     <div className="mt-3 flex items-center justify-between">
                         <p className="text-sm text-stone-400">
-                            Menampilkan {filteredOrders.length} dari {deliveryOrders.length} surat jalan
-                            {deliveryOrders.length >= 50 && " (50 terbaru — persempit dengan filter tanggal untuk mencari yang lebih lama)"}
+                            {totalCount} surat jalan cocok dengan filter
                         </p>
                         <button
                             onClick={clearFilters}
@@ -306,12 +286,21 @@ export function DeliveryOrderClient({
             <DeliveryOrderTable
                 canEditDeliveryOrder={canEditDeliveryOrder}
                 canDeleteDeliveryOrder={canDeleteDeliveryOrder}
-                deliveryOrders={filteredOrders}
+                deliveryOrders={deliveryOrders}
                 onView={handleView}
                 onUpdateStatus={handleUpdateStatus}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
                 onPrint={handlePrint}
+            />
+            <ListPager
+                page={page}
+                totalPages={totalPages}
+                total={totalCount}
+                pageSize={PAGE_SIZE}
+                label="surat jalan"
+                disabled={isLoading}
+                onPageChange={setPage}
             />
 
             {/* Modals */}

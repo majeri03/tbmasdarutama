@@ -106,7 +106,9 @@ export async function getCategories(
           _count: {
             select: {
               subCategories: true,
-              products: true,
+              // Definisi produk yang sama di semua halaman: aktif dan
+              // belum terhapus (dashboard memakai definisi ini).
+              products: { where: { isActive: true, deletedAt: null } },
             },
           },
           ...(includeSubCategories && {
@@ -115,7 +117,7 @@ export async function getCategories(
               include: {
                 _count: {
                   select: {
-                    products: true,
+                    products: { where: { isActive: true, deletedAt: null } },
                   },
                 },
               },

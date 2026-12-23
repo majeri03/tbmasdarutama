@@ -8,6 +8,7 @@ import SalesReportContent from "./_components/SalesReportContent";
 import ReportPagination from "../_components/ReportPagination";
 import type { ReportPaginationInfo } from "@/lib/pure/report-dashboard-definitions";
 import { getSalesReport } from "@/lib/actions/report.actions";
+import { buildSalesCsv, downloadCsv } from "@/lib/pure/sales-csv";
 import type { ReportStoreInfo } from "../_components/report-types";
 import { startOfMonth, endOfMonth, format } from "date-fns";
 import { useReactToPrint } from 'react-to-print';
@@ -71,6 +72,56 @@ export default function SalesReportPage() {
         }
     };
 
+    // Export CSV laporan: seluruh transaksi pada periode yang dipilih
+    // (diambil per halaman dari server sampai lengkap), bukan hanya
+    // baris yang tampil di tabel laporan.
+    const [exportingCsv, setExportingCsv] = useState(false);
+    const handleExportCsv = async () => {
+        if (!reportData) return;
+        setExportingCsv(true);
+        setError(null);
+        try {
+            const rows: Parameters<typeof buildSalesCsv>[0] = [];
+            const total = reportData.summary.totalTransactions;
+            for (let p = 1; rows.length < total; p++) {
+                const result = await getSalesReport({
+                    dateFrom: new Date(dateFrom),
+                    dateTo: new Date(dateTo),
+                    page: p,
+                    limit: 200,
+                });
+                if (!result.success || !result.data) {
+                    throw new Error(result.error || "Gagal mengambil data laporan penjualan");
+                }
+                const data = result.data as unknown as SalesReportData;
+                if (data.sales.length === 0) break;
+                for (const sale of data.sales) {
+                    rows.push({
+                        invoiceNumber: sale.invoiceNumber,
+                        saleDate: sale.saleDate,
+                        customerName: sale.customer?.name,
+                        cashierName: sale.cashier?.name,
+                        paymentMethod: sale.paymentMethod,
+                        grandTotal: sale.grandTotal,
+                    });
+                }
+            }
+            if (rows.length < total) {
+                throw new Error(
+                    `Export belum lengkap: baru ${rows.length} dari ${total} transaksi terbaca. Coba lagi.`
+                );
+            }
+            downloadCsv(
+                `laporan-penjualan-${dateFrom}-${dateTo}.csv`,
+                buildSalesCsv(rows)
+            );
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Gagal export CSV laporan penjualan");
+        } finally {
+            setExportingCsv(false);
+        }
+    };
+
     const handlePrint = useReactToPrint({
         contentRef: printRef,
         documentTitle: `Laporan-Penjualan-${dateFrom}-${dateTo}`,
@@ -115,7 +166,15 @@ export default function SalesReportPage() {
       {reportData ? (
                 <>
                     {/* Download Button */}
-                    <div className="mb-4 flex justify-end print:hidden">
+                    <div className="mb-4 flex justify-end gap-2 print:hidden">
+                        <button
+                            onClick={handleExportCsv}
+                            disabled={exportingCsv}
+                            className="btn-secondary disabled:opacity-50"
+                            title="Unduh seluruh transaksi periode ini sebagai CSV"
+                        >
+                            {exportingCsv ? "Menyiapkan CSV..." : "Export CSV"}
+                        </button>
                         <ReportDownloadButton
                             targetRef={printRef as React.RefObject<HTMLDivElement>}
                             filename={`Laporan-Penjualan-${dateFrom}-${dateTo}`}

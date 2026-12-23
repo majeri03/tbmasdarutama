@@ -127,7 +127,15 @@ export function UnitFormModal({
               placeholder="Contoh: PCS, BOX, SAK, KG"
               className="glass-input"
               disabled={loading}
-              {...register("name")}
+              {...register("name", {
+                required: "Nama satuan wajib diisi",
+                validate: (v: string) =>
+                  v.trim().length > 0 || "Nama satuan wajib diisi",
+                maxLength: {
+                  value: 50,
+                  message: "Nama satuan maksimal 50 karakter",
+                },
+              })}
             />
             {errors.name && (
               <p className="text-xs text-red-300 mt-1 flex items-center gap-1">

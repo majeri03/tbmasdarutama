@@ -65,9 +65,13 @@ export async function getSupplierStatistics() {
         prisma.supplier.count(),
         prisma.supplier.count({ where: { isActive: true } }),
         prisma.supplier.count({ where: { isActive: false } }),
-        // Jumlah produk yang punya supplier == jumlah _count.products
-        // semua supplier (Product.supplierId opsional).
-        prisma.product.count({ where: { supplierId: { not: null } } }),
+        // Produk AKTIF (belum terhapus) yang punya supplier — definisi
+        // produk sama dengan dashboard/kategori. Ini subset: produk
+        // aktif tanpa supplier tidak ikut, jadi angkanya memang bisa
+        // lebih kecil dari total produk aktif.
+        prisma.product.count({
+          where: { supplierId: { not: null }, isActive: true, deletedAt: null },
+        }),
         // Purchase.supplierId wajib diisi, jadi semua pembelian adalah
         // pembelian dari supplier.
         prisma.purchase.count(),

@@ -51,6 +51,7 @@ export default function UnitsPage() {
   // milik workstream ini, jadi belum ada agregasi server-side).
   const STATS_LIMIT = 1000;
   const [globalStats, setGlobalStats] = useState({
+    total: 0,
     used: 0,
     unused: 0,
   });
@@ -61,6 +62,7 @@ export default function UnitsPage() {
       if (result.success) {
         const all = result.data as Unit[];
         setGlobalStats({
+          total: all.length,
           used: all.filter((u) => u._count.productUnits > 0).length,
           unused: all.filter((u) => u._count.productUnits === 0).length,
         });
@@ -159,7 +161,7 @@ export default function UnitsPage() {
               </p>
               <div className="flex items-center gap-3 mt-3">
                 <div className="badge badge-info">
-                  {pagination.total} Total Satuan
+                  {globalStats.total} Total Satuan
                 </div>
                 <span className="text-stone-400 text-sm">•</span>
                 <span className="text-stone-400 text-sm">
@@ -191,9 +193,9 @@ export default function UnitsPage() {
               Total Satuan
             </h3>
             <p className="text-3xl font-semibold tabular-nums text-stone-100 mb-1">
-              {pagination.total}
+              {globalStats.total}
             </p>
-            <p className="text-stone-400 text-xs">Satuan terdaftar</p>
+            <p className="text-stone-400 text-xs">Satuan terdaftar (semua, tidak ikut pencarian)</p>
           </div>
 
           <div className="stat-card animate-slide-up animation-delay-200">

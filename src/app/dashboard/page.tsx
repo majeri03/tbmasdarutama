@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getDashboardStats } from "@/lib/actions/dashboard.actions";
+import { getOverdueDebtsWidget } from "@/lib/actions/dashboard-overdue.actions";
 import Link from "next/link";
 
 // Badge pertumbuhan yang jujur:
@@ -61,8 +62,12 @@ export default async function DashboardPage() {
   if (!session || !session.user) {
     redirect("/login");
   }
-  const statsResult = await getDashboardStats();
+  const [statsResult, overdueResult] = await Promise.all([
+    getDashboardStats(),
+    getOverdueDebtsWidget(),
+  ]);
   const stats = statsResult.success ? statsResult.data : null;
+  const overdue = overdueResult.success ? overdueResult.data : null;
   // Perubahan utang (dipakai kartu Utang Customer; null = bulan lalu Rp0).
   const debtChange = stats?.debt?.change;
   return (
@@ -121,12 +126,14 @@ export default async function DashboardPage() {
               </div>
               <GrowthBadge growth={stats?.sales?.growth} />
             </div>
-            <h3 className="text-stone-400 text-sm font-semibold mb-1">Total Penjualan</h3>
+            <h3 className="text-stone-400 text-sm font-semibold mb-1">Total Penjualan (30 hari terakhir)</h3>
             <p className="text-3xl font-bold tabular-nums text-stone-100 mb-1">
               Rp {stats?.sales?.total ? (stats.sales.total / 1000000).toFixed(1) : '0'}M
             </p>
             <p className="text-stone-500 text-xs">
-              {growthSubtext(stats?.sales?.growth, 'bulan lalu Rp0')}
+              {stats?.sales?.growth === null
+                ? '30 hari sebelumnya Rp0'
+                : `${stats?.sales?.growth ?? 0}% dari 30 hari sebelumnya`}
             </p>
           </div>
 
@@ -138,12 +145,12 @@ export default async function DashboardPage() {
               </div>
               <GrowthBadge growth={stats?.products?.growth} />
             </div>
-            <h3 className="text-stone-400 text-sm font-semibold mb-1">Total Produk</h3>
+            <h3 className="text-stone-400 text-sm font-semibold mb-1">Total Produk Aktif</h3>
             <p className="text-3xl font-bold tabular-nums text-stone-100 mb-1">
               {stats?.products?.total.toLocaleString('id-ID') ?? '0'}
             </p>
             <p className="text-stone-500 text-xs">
-              +{stats?.products?.newThisMonth ?? 0} produk baru
+              +{stats?.products?.newThisMonth ?? 0} produk baru bulan ini
             </p>
           </div>
 
@@ -155,12 +162,12 @@ export default async function DashboardPage() {
               </div>
               <GrowthBadge growth={stats?.customers?.growth} />
             </div>
-            <h3 className="text-stone-400 text-sm font-semibold mb-1">Total Customer</h3>
+            <h3 className="text-stone-400 text-sm font-semibold mb-1">Total Customer Aktif</h3>
             <p className="text-3xl font-bold tabular-nums text-stone-100 mb-1">
               {stats?.customers?.total.toLocaleString('id-ID') ?? '0'}
             </p>
             <p className="text-stone-500 text-xs">
-              +{stats?.customers?.newThisMonth ?? 0} customer baru
+              +{stats?.customers?.newThisMonth ?? 0} customer baru bulan ini
             </p>
           </div>
 
@@ -190,7 +197,7 @@ export default async function DashboardPage() {
                 )}
               </div>
             </div>
-            <h3 className="text-stone-400 text-sm font-semibold mb-1">Utang Customer</h3>
+            <h3 className="text-stone-400 text-sm font-semibold mb-1">Piutang Customer (belum lunas)</h3>
             <p className="text-3xl font-bold tabular-nums text-stone-100 mb-1">
               Rp {stats?.debt?.total ? (stats.debt.total / 1000000).toFixed(1) : '0'}M
             </p>
@@ -437,6 +444,65 @@ export default async function DashboardPage() {
               </Link>
             ))}
           </div>
+        </div>
+
+        {/* Piutang jatuh tempo */}
+        <div className="glass-card p-6">
+          <div className="flex items-center gap-2 mb-5">
+            <AlertCircle className="w-5 h-5 text-[#E5484D]" />
+            <h2 className="text-lg font-bold text-stone-100">Piutang Jatuh Tempo</h2>
+            <span className="badge badge-danger ml-auto">
+              {overdue ? `${overdue.count} piutang` : "gagal dimuat"}
+            </span>
+          </div>
+          {!overdue ? (
+            <p className="text-sm text-stone-400">
+              Gagal memuat piutang jatuh tempo — buka halaman Piutang Customer untuk melihatnya.
+            </p>
+          ) : overdue.count === 0 ? (
+            <p className="text-sm text-stone-400">
+              Tidak ada piutang yang melewati tanggal jatuh tempo.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-stone-400 mb-4">
+                Total sisa yang sudah jatuh tempo:{" "}
+                <span className="font-semibold text-[#E5484D]">
+                  Rp {overdue.totalRemaining.toLocaleString("id-ID")}
+                </span>
+              </p>
+              <div className="space-y-3">
+                {overdue.items.map((item: (typeof overdue.items)[number]) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between p-4 rounded-xl border border-white/10 bg-[rgba(127,29,29,0.08)]"
+                  >
+                    <div>
+                      <p className="text-stone-100 text-sm font-semibold">{item.customerName}</p>
+                      <p className="text-stone-500 text-xs mt-0.5">
+                        {item.debtNumber} • jatuh tempo{" "}
+                        {new Date(item.dueDate).toLocaleDateString("id-ID", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}{" "}
+                        • lewat {item.daysOverdue} hari
+                      </p>
+                    </div>
+                    <p className="text-[#E5484D] text-lg font-bold whitespace-nowrap">
+                      Rp {item.remainingDebt.toLocaleString("id-ID")}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <Link
+            href="/dashboard/customer-debts"
+            className="inline-block mt-4 text-sm font-semibold text-[#E5484D] hover:underline"
+          >
+            Lihat semua piutang customer
+          </Link>
         </div>
 
         {/* Stock Alert */}

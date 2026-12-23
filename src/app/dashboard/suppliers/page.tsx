@@ -273,12 +273,12 @@ export default function SuppliersPage() {
               </div>
             </div>
             <h3 className="text-stone-400 text-sm font-medium mb-1">
-              Total Produk
+              Produk Aktif dari Supplier
             </h3>
             <p className="text-3xl font-semibold tabular-nums text-stone-100 mb-1">
               {stats.totalProducts}
             </p>
-            <p className="text-stone-400 text-xs">Produk dari supplier</p>
+            <p className="text-stone-400 text-xs">Produk aktif yang punya supplier (belum terhapus)</p>
           </div>
         </div>
 
