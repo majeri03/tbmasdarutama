@@ -6,7 +6,6 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requireMinimumRole, requirePermission, type AuthSession } from "@/lib/utils/role";
-import { auth } from "@/lib/auth";
 // Item 70 (batch 2): nama satuan tidak boleh lagi "Zak" — ejaan yang
 // benar "Sak" (sesuai seed prisma/seed.sql: unit002 'Sak'). Invoice
 // mencetak item.unit.name apa adanya (tanpa snapshot nama satuan),
@@ -33,7 +32,7 @@ const unitServerSchema = z.object({
 export type UnitFormData = z.infer<typeof unitServerSchema>;
 
 export async function createUnit(data: UnitFormData) {
-  const session = await auth();
+  const session = await resolveActionSession();
   requireMinimumRole(session, "ADMIN"); // SUPER_ADMIN & ADMIN
   try {
     // Validate input
@@ -145,9 +144,14 @@ export async function getUnits(
 }
 
 export async function getUnitById(id: string) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
-    requireMinimumRole(session, "ADMIN");
+    // Samakan dengan izin baca daftar satuan (VIEW_UNITS, termasuk
+    // KASIR) dan gerbang route GET /api/units/[id]: dulu action
+    // menuntut ADMIN, jadi detail satuan dari APK akun kasir selalu
+    // gagal padahal daftarnya boleh dibaca. Ini izin BACA saja;
+    // tulis satuan tetap ADMIN+.
+    requirePermission(session, "VIEW_UNITS");
     const unit = await prisma.unit.findUnique({
       where: { id },
       include: {
@@ -180,7 +184,7 @@ export async function getUnitById(id: string) {
 }
 
 export async function updateUnit(id: string, data: UnitFormData) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "ADMIN");
     // Validate input
@@ -244,7 +248,7 @@ export async function updateUnit(id: string, data: UnitFormData) {
 }
 
 export async function deleteUnit(id: string) {
-  const session = await auth();
+  const session = await resolveActionSession();
   try {
     requireMinimumRole(session, "ADMIN");
     // Check if unit exists and has relations
