@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { Search, Barcode, Loader2, ScanBarcode } from "lucide-react";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
+import { shouldIgnoreBarcodeKey } from "@/lib/pure/anomali-live";
 
 interface ProductSearchProps {
   onSearch: (query: string) => void;
@@ -45,8 +46,15 @@ export const ProductSearch = forwardRef<ProductSearchHandle, ProductSearchProps>
   // Barcode scanner detection
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
-      // Skip if user is typing in search input
-      if (document.activeElement === searchInputRef.current) {
+      // Ketikan di kolom isian mana pun (pencarian produk/customer,
+      // jumlah bayar, catatan) bukan scan barcode — dulu hanya kolom
+      // pencarian produk yang dikecualikan, jadi mengetik di pencarian
+      // customer lalu Enter memicu toast produk tidak ditemukan.
+      if (
+        document.activeElement === searchInputRef.current ||
+        shouldIgnoreBarcodeKey(document.activeElement as HTMLElement | null)
+      ) {
+        setBarcodeBuffer("");
         return;
       }
 

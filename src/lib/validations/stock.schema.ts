@@ -9,7 +9,7 @@ export const stockAdjustmentSchema = z.object({
   quantity: z
     .number()
     .int("Quantity harus berupa angka bulat")
-    .positive("Quantity harus lebih dari 0"),
+    .min(0, "Quantity tidak boleh negatif"),
   notes: z
     .string()
     .min(1, "Catatan wajib diisi")
@@ -20,7 +20,13 @@ export const stockAdjustmentSchema = z.object({
   // (lihat createStockAdjustment): referenceId bebas bisa menipu
   // deteksi potong-stok surat jalan.
   referenceId: z.string().optional().nullable(),
-});
+}).refine(
+  // Quantity 0 hanya sah untuk ADJUSTMENT (opname selisih nol / stok
+  // akhir 0); IN/OUT/RETURN sebesar 0 tidak ada artinya.
+  (data) =>
+    data.type === MovementType.ADJUSTMENT || Number(data.quantity) > 0,
+  { message: "Quantity harus lebih dari 0", path: ["quantity"] }
+);
 
 export const stockFilterSchema = z.object({
   search: z.string().optional(),

@@ -24,7 +24,8 @@ import {
 
 /**
  * POST /api/customers/[id]/points
- * Body: { delta: number } — positif = tambah, negatif = kurang, bukan nol.
+ * Body: { delta: number, reason: string } — positif = tambah, negatif =
+ * kurang, bukan nol; alasan wajib (minimal 3 karakter).
  * Role: SUPER_ADMIN
  */
 export async function POST(
@@ -63,7 +64,9 @@ export async function POST(
         409
       );
 
-    const result = await adjustCustomerPoints(id, delta, session);
+    const result = await adjustCustomerPoints(id, delta, session, {
+      reason: typeof body?.reason === "string" ? body.reason : undefined,
+    });
 
     if (!result.success) {
       // FIX AUDIT (9 Des 2026, LOG-307): lepas reservasi (lihat /api/sales).

@@ -3,6 +3,7 @@
 import { resolveActionSession } from "@/lib/utils/api";
 import { checkPageAccessDenied } from "@/lib/page-access-server";
 import prisma from "@/lib/prisma";
+import { isProtectedStockMovement } from "@/lib/pure/anomali-live";
 import { witaDayStartUtc, witaDayEndUtc } from "@/lib/pure/wita-days";
 import { revalidatePath } from "next/cache";
 import {
@@ -237,6 +238,11 @@ export async function createStockAdjustment(input: StockAdjustmentInput) {
           throw new Error("Produk tidak ditemukan");
         }
 
+        // Label asal ditentukan sebelum hitung: opname selisih nol
+        // (hasil hitungan = stok sistem) tetap disimpan sebagai
+        // riwayat, adjustment manual delta 0 tetap ditolak.
+        const isOpname = validated.referenceType === "Stock Opname";
+
         // Perhitungan murni diuji di pure/stock-adjustment.test.ts.
         // Number()/as: validated.* terinfer unknown bila tipe Prisma
         // belum ter-generate; di runtime ini sudah number/string
@@ -246,6 +252,7 @@ export async function createStockAdjustment(input: StockAdjustmentInput) {
             currentStock: product.currentStock,
             type: validated.type as "IN" | "OUT" | "ADJUSTMENT" | "RETURN",
             quantity: Number(validated.quantity),
+            allowZeroDelta: isOpname,
           });
 
         // PENTEST FIX (22 Nov 2026, L21): referenceType dari klien tidak
@@ -254,10 +261,9 @@ export async function createStockAdjustment(input: StockAdjustmentInput) {
         // (jejak audit palsu). Hanya dua label sah yang diizinkan: dari
         // form adjustment ("Manual Adjustment") dan dari halaman Stock
         // Opname ("Stock Opname"); sisanya dipaksa "Manual Adjustment".
-        const safeReferenceType =
-          validated.referenceType === "Stock Opname"
-            ? "Stock Opname"
-            : "Manual Adjustment";
+        const safeReferenceType = isOpname
+          ? "Stock Opname"
+          : "Manual Adjustment";
 
         // Tulis bersyarat dulu: gagal (STOCK_CONFLICT) bila stok berubah
         // sejak dibaca — transaksi diulang dari awal oleh retry di luar.
@@ -525,16 +531,7 @@ export async function deleteStockMovement(id: string) {
     // boleh dihapus dari riwayat stok — menghapusnya memutus jejak audit dan
     // (kalau dibalik) merusak stok yang sudah dipakai transaksi lain.
     // Yang boleh dihapus hanya movement manual (adjustment/opname/return).
-    const refType = movement.referenceType || "";
-    if (
-      refType === "Sale" ||
-      refType === "Sale Edit" ||
-      refType === "Sale Cancellation" ||
-      refType === "POS_SALE" ||
-      refType === "Purchase" ||
-      refType === "WaOrder" ||
-      refType === "DELIVERY_ORDER"
-    ) {
+    if (isProtectedStockMovement(movement.referenceType)) {
       return {
         success: false,
         error: "Pergerakan dari penjualan/pembelian/pengiriman tidak boleh dihapus. Batalkan transaksinya lewat menu terkait.",

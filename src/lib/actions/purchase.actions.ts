@@ -456,7 +456,9 @@ export async function getAllPurchases(
             },
           },
         },
-        orderBy: { purchaseDate: "desc" },
+        // Kronologis: tanggal PO sama (mis. dua PO di hari yang sama)
+        // diurutkan dari yang paling baru dibuat, bukan acak.
+        orderBy: [{ purchaseDate: "desc" }, { createdAt: "desc" }],
         skip,
         take: limit,
       }),

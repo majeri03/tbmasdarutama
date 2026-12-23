@@ -3,6 +3,7 @@
 import { resolveActionSession } from "@/lib/utils/api";
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
+import { cleanPointsReason } from "@/lib/pure/anomali-live";
 import {
   createCustomerSchema,
   updateCustomerSchema,
@@ -446,7 +447,8 @@ export async function ensureUmumCustomer(externalSession?: AuthSession | null) {
 export async function adjustCustomerPoints(
   customerId: string,
   delta: number,
-  externalSession?: AuthSession | null
+  externalSession?: AuthSession | null,
+  options?: { reason?: string }
 ) {
   try {
     const session = await resolveActionSession(externalSession);
@@ -457,6 +459,16 @@ export async function adjustCustomerPoints(
 
     if (!Number.isInteger(delta) || delta === 0) {
       return { success: false, error: "Jumlah penyesuaian poin harus bilangan bulat bukan nol." };
+    }
+
+    // Alasan wajib: perubahan poin manual tanpa alasan tidak bisa
+    // diaudit. Berlaku untuk web dan API (APK mengirim field reason).
+    const reason = cleanPointsReason(options?.reason);
+    if (!reason) {
+      return {
+        success: false,
+        error: "Alasan perubahan poin wajib diisi (minimal 3 karakter).",
+      };
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -477,29 +489,55 @@ export async function adjustCustomerPoints(
       // increment langsung untuk tambah; decrement bersyarat
       // (points >= take) untuk kurang; bila saldo tidak cukup, nolkan.
       const select = { id: true, name: true, type: true, points: true };
+      let result;
       if (delta > 0) {
-        return tx.customer.update({
+        result = await tx.customer.update({
           where: { id: customerId },
           data: { points: { increment: delta } },
           select,
         });
-      }
-      const take = -delta;
-      const deducted = await tx.customer.updateMany({
-        where: { id: customerId, points: { gte: take } },
-        data: { points: { decrement: take } },
-      });
-      if (deducted.count === 0) {
-        return tx.customer.update({
-          where: { id: customerId },
-          data: { points: 0 },
-          select,
+      } else {
+        const take = -delta;
+        const deducted = await tx.customer.updateMany({
+          where: { id: customerId, points: { gte: take } },
+          data: { points: { decrement: take } },
         });
+        result =
+          deducted.count === 0
+            ? await tx.customer.update({
+                where: { id: customerId },
+                data: { points: 0 },
+                select,
+              })
+            : await tx.customer.findUniqueOrThrow({
+                where: { id: customerId },
+                select,
+              });
       }
-      return tx.customer.findUniqueOrThrow({
-        where: { id: customerId },
-        select,
+      // Riwayat perubahan poin manual + alasannya, dicatat di transaksi
+      // yang sama ke log audit yang sudah ada (tanpa tabel/migrasi
+      // baru). Ditampilkan di halaman Poin lewat
+      // getPointsAdjustmentHistory.
+      await tx.botAuditLog.create({
+        data: {
+          level: 1,
+          sender: session.user.email || session.user.name || "web",
+          method: "ADJUST_POINTS",
+          endpoint: "web:/dashboard/points",
+          entityType: "CustomerPoints",
+          entityId: customerId,
+          before: { points: customer.points },
+          after: {
+            points: result.points,
+            delta: result.points - customer.points,
+            requestedDelta: delta,
+            reason,
+            customerName: result.name,
+          },
+          success: true,
+        },
       });
+      return result;
     });
 
     revalidatePath("/dashboard/customers");
@@ -532,5 +570,78 @@ export async function adjustCustomerPoints(
       success: false,
       error: "Gagal menyesuaikan poin customer.",
     };
+  }
+}
+
+/**
+ * Riwayat perubahan poin manual (terbaru dulu) untuk halaman Poin.
+ * Sumbernya log audit yang ditulis adjustCustomerPoints di transaksi
+ * yang sama — tanpa tabel baru. SUPER_ADMIN saja, sama seperti yang
+ * boleh mengubah poin.
+ */
+export async function getPointsAdjustmentHistory(limit = 20) {
+  try {
+    const session = await resolveActionSession(null);
+    if (!session?.user) {
+      return { success: false, error: "Unauthorized" };
+    }
+    requireMinimumRole(session, "SUPER_ADMIN");
+    const take = Math.min(100, Math.max(1, Math.floor(limit) || 20));
+    const rows = await prisma.botAuditLog.findMany({
+      // Baris web (CustomerPoints/ADJUST_POINTS) + baris bot lama
+      // (Customer, endpoint .../points) yang alasannya sudah dicatat.
+      where: {
+        OR: [
+          { entityType: "CustomerPoints", method: "ADJUST_POINTS" },
+          { entityType: "Customer", endpoint: { contains: "/points" } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take,
+      select: {
+        id: true,
+        createdAt: true,
+        sender: true,
+        entityId: true,
+        before: true,
+        after: true,
+      },
+    });
+    const customers = await prisma.customer.findMany({
+      where: { id: { in: [...new Set(rows.map((r: { entityId: string }) => r.entityId))] } },
+      select: { id: true, name: true },
+    });
+    const nameById = new Map(
+      customers.map((c: { id: string; name: string }) => [c.id, c.name])
+    );
+    return {
+      success: true,
+      data: rows.map((row: (typeof rows)[number]) => {
+        const before = (row.before ?? {}) as { points?: number };
+        const after = (row.after ?? {}) as {
+          points?: number;
+          delta?: number;
+          reason?: string;
+          customerName?: string;
+        };
+        return {
+          id: row.id,
+          createdAt: row.createdAt,
+          changedBy: row.sender,
+          customerId: row.entityId,
+          customerName: after.customerName || nameById.get(row.entityId) || "-",
+          pointsBefore: before.points ?? null,
+          pointsAfter: after.points ?? null,
+          delta: after.delta ?? null,
+          reason: after.reason || "-",
+        };
+      }),
+    };
+  } catch (error) {
+    console.error("[GET_POINTS_HISTORY_ERROR]", error);
+    if (error instanceof Error && error.message.startsWith("Unauthorized")) {
+      return { success: false, error: error.message };
+    }
+    return { success: false, error: "Gagal mengambil riwayat perubahan poin." };
   }
 }

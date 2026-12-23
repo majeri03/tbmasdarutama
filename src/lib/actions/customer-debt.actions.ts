@@ -12,6 +12,7 @@ import {
   voidedPaymentNotes,
 } from "@/lib/pure/debt-payment-void";
 import { auth } from "@/lib/auth";
+import { debtPaymentNumberPrefix, nextDebtPaymentNumber } from "@/lib/pure/anomali-live";
 import { DebtStatus, Prisma } from "@prisma/client";
 import { addPaymentSchema, AddPaymentInput } from "@/lib/validations/customer-debt.schema";
 import { hasPermission, requirePermission, requireMinimumRole, hasMinimumRole, type AuthSession } from "@/lib/utils/role";
@@ -435,14 +436,22 @@ export async function addCustomerDebtPayment(input: AddPaymentInput, externalSes
         include: { customer: true },
       });
 
-      // Nomor dari pembayaran terakhir (urut waktu), bukan count()+1 —
-      // dua kasir bayar bersamaan dulu bisa dapat nomor sama lalu satu gagal.
-      const lastPayment = await tx.debtPayment.findFirst({
-        orderBy: { createdAt: "desc" },
+      // Nomor PAY-YYYYMMDD-NNN dari tanggal pembayaran sebenarnya
+      // (kalender WITA), urutan per tanggal — sama seperti pembayaran
+      // utang supplier. Dulu nomor dibuat dari seluruh digit nomor
+      // terakhir + 1, sehingga kode tanggal format lama membeku
+      // (PAY-20261130005 untuk pembayaran 19 Des).
+      const paymentDate = resolvePaymentDate(validated.paymentDate);
+      const sameDayPayments = await tx.debtPayment.findMany({
+        where: {
+          paymentNumber: { startsWith: debtPaymentNumberPrefix(paymentDate) },
+        },
         select: { paymentNumber: true },
       });
-      const lastNum = lastPayment ? parseInt(lastPayment.paymentNumber.replace(/\D/g, "")) : 0;
-      const paymentNumber = `PAY-${String((Number.isFinite(lastNum) ? lastNum : 0) + 1).padStart(6, "0")}`;
+      const paymentNumber = nextDebtPaymentNumber(
+        paymentDate,
+        sameDayPayments.map((p: { paymentNumber: string }) => p.paymentNumber)
+      );
 
       // C. Buat History Pembayaran
       const payment = await tx.debtPayment.create({
@@ -451,7 +460,7 @@ export async function addCustomerDebtPayment(input: AddPaymentInput, externalSes
           customerDebtId: validated.debtId,
           amount: validated.amount,
           paymentMethod: validated.paymentMethod,
-          paymentDate: resolvePaymentDate(validated.paymentDate),
+          paymentDate,
           notes: validated.notes,
           adminId: userId, // Sesuaikan dengan field Anda (adminId/createdById)
         },

@@ -68,6 +68,17 @@ export function CustomersClient({
         router.refresh();
     };
 
+    // Sesudah menambah customer: kembali ke halaman 1 tanpa pencarian
+    // (customer terbaru urutan pertama) supaya daftar + statistik
+    // langsung menunjukkan data baru, bukan tampilan basi.
+    const handleFormSuccess = (message: string) => {
+        showToast(message, "success");
+        if (formMode === "create") {
+            router.replace("/dashboard/customers?page=1", { scroll: false });
+        }
+        router.refresh();
+    };
+
     // Handle error
     const handleError = (message: string) => {
         showToast(message, "error"); 
@@ -195,7 +206,7 @@ export function CustomersClient({
             <CustomerFormModal
                 isOpen={formModalOpen}
                 onClose={() => setFormModalOpen(false)}
-                onSuccess={handleSuccess}
+                onSuccess={handleFormSuccess}
                 customer={selectedCustomer || undefined}
                 mode={formMode}
             />

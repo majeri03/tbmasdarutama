@@ -14,6 +14,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { MovementType } from "@prisma/client";
+import { isProtectedStockMovement } from "@/lib/pure/anomali-live";
 
 interface StockMovement {
   id: string;
@@ -345,7 +346,7 @@ export function StockTable({
                         >
                           <Eye className="w-4 h-4" />
                         </button>
-                        {canDeleteStockMovement && (
+                        {canDeleteStockMovement && !isProtectedStockMovement(movement.referenceType) && (
                           <button
                             onClick={() => onDelete(movement)}
                             className="p-2 hover:bg-red-500/10 text-red-300 rounded-lg transition-colors"
