@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { getWebCookieSession } from "@/lib/utils/api";
 import prisma from "@/lib/prisma";
 import type { PageKey } from "@/lib/constants/page-access";
 
@@ -19,9 +19,12 @@ import type { PageKey } from "@/lib/constants/page-access";
  * - Matriks ini untuk dashboard WEB. Sesi yang dikenai hanya sesi
  *   cookie NextAuth (web); pemanggil tanpa sesi web — API bot
  *   (kunci bot) dan APK (Bearer token mobile) — tidak diubah
- *   perilakunya di sini, gerbang mereka sendiri yang menentukan.
- *   Karena itu `auth()` (cookie web) yang dibaca, bukan
- *   getAuthenticatedUser() yang juga menerima Bearer mobile.
+ *   perilakunya di sini, gerbang izin role mereka sendiri yang
+ *   menentukan. Karena itu sesi dibaca lewat getWebCookieSession(),
+ *   bukan auth(): auth() punya fallback Bearer mobile, jadi sesi
+ *   APK terlihat seperti sesi web dan ikut terblokir matriks
+ *   (kasir APK kehilangan akses stok bila stock_opname dimatikan
+ *   untuk KASIR di web).
  * - Tabel PageAccess masih kosong (matriks belum terinisialisasi):
  *   perilaku lama dipertahankan (diizinkan, sebatas gerbang role).
  *   Baris default tetap di-seed jalur lama (initializePageAccess)
@@ -65,7 +68,7 @@ export function decidePageAccess(
  * tertutup gerbang lain.
  */
 export async function isPageAccessAllowedForWeb(pageKey: PageKey): Promise<boolean> {
-  const session = await auth();
+  const session = await getWebCookieSession();
   if (!session?.user) return true;
 
   const role = normalizePageAccessRole(session.user.role);
