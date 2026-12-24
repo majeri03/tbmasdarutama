@@ -1,4 +1,6 @@
 "use client";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -66,6 +68,10 @@ export function CustomerTable({
 }: CustomerTableProps) {
     const router = useRouter();
     const [search, setSearch] = useState("");
+    const { data: session } = useSession();
+    // Hapus customer = DELETE_CUSTOMER (ADMIN+). Tambah/edit/
+    // nonaktifkan tetap tampil: CREATE/EDIT_CUSTOMER termasuk KASIR.
+    const canDeleteCustomer = hasPermission(session, "DELETE_CUSTOMER");
     const [typeFilter, setTypeFilter] = useState<CustomerType | "">("");
     const [statusFilter, setStatusFilter] = useState<string>("");
     const [isClient, setIsClient] = useState(false);
@@ -445,14 +451,14 @@ export function CustomerTable({
                                                 </button>
 
                                                 {/* Delete Button */}
-                                                <button
+                                                {canDeleteCustomer && (<button
                                                     onClick={() => onDelete(customer)}
                                                     className="p-2 hover:bg-red-500/10 text-red-300 rounded-lg transition-colors"
                                                     aria-label="Hapus"
                                                     title="Hapus"
                                                 >
                                                     <Trash2 className="w-4 h-4" />
-                                                </button>
+                                                </button>)}
                                             </div>
                                         </td>
                                     </tr>

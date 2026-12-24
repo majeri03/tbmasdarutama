@@ -1,4 +1,6 @@
 "use client";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 
 import { useState } from "react";
 import { Search, Edit, Trash2, Truck, Calendar, Loader2, Package, ShoppingCart, Phone, Mail, MapPin, Power } from "lucide-react";
@@ -59,6 +61,8 @@ export function SupplierTable({
   onError,
 }: SupplierTableProps) {
   const [searchInput, setSearchInput] = useState("");
+  const { data: session } = useSession();
+  const canEditSupplier = hasPermission(session, "EDIT_SUPPLIER");
   const [togglingStatus, setTogglingStatus] = useState<string | null>(null);
 
   const handleSearch = (e: React.FormEvent) => {
@@ -319,7 +323,7 @@ export function SupplierTable({
                       </td>
                       <td className="p-4">
                         <div className="flex items-center justify-end gap-2">
-                          <button
+                          {canEditSupplier && (<><button
                             onClick={() => handleToggleStatus(supplier)}
                             disabled={togglingStatus === supplier.id}
                             className={`p-2 rounded-lg transition-colors group ${
@@ -354,7 +358,7 @@ export function SupplierTable({
                             title="Hapus"
                           >
                             <Trash2 className="w-4 h-4 text-red-300 group-hover:scale-110 transition-transform" />
-                          </button>
+                          </button></>)}
                         </div>
                       </td>
                     </tr>
@@ -439,7 +443,7 @@ export function SupplierTable({
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <button
+                      {canEditSupplier && (<><button
                         onClick={() => handleToggleStatus(supplier)}
                         disabled={togglingStatus === supplier.id}
                         className={`p-2 rounded-lg transition-colors ${
@@ -467,7 +471,7 @@ export function SupplierTable({
                         className="p-2 rounded-lg hover:bg-red-500/10 transition-colors"
                       >
                         <Trash2 className="w-4 h-4 text-red-300" />
-                      </button>
+                      </button></>)}
                     </div>
                   </div>
                 </div>

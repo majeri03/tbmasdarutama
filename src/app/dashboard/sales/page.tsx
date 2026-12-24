@@ -95,6 +95,9 @@ export default function SalesPage() {
     const [editSaleId, setEditSaleId] = useState<string | null>(null);
     const { data: session } = useSession();
     const canEdit = hasPermission(session, "EDIT_SALE");
+    // Batalkan penjualan = CANCEL_SALE (ADMIN+ di server); tombolnya
+    // jangan tampil untuk KASIR.
+    const canCancel = hasPermission(session, "CANCEL_SALE");
 
     // Prefill pencarian dari URL (?search=INV-...) — dipakai saat ketuk
     // notifikasi (pusat notifikasi mengarah ke sini dengan nomor invoice).
@@ -439,7 +442,7 @@ export default function SalesPage() {
                                                         <Pencil className="w-4 h-4" />
                                                     </button>
                                                 )}
-                                                <DeleteSaleDialog sale={sale} onSuccess={loadSales} />
+                                                {canCancel && <DeleteSaleDialog sale={sale} onSuccess={loadSales} />}
                                             </div>
                                         </td>
                                     </tr>

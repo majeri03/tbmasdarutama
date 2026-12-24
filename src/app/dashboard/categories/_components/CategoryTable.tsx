@@ -1,4 +1,6 @@
 "use client";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 import React from "react";
 import { useState } from "react";
 import { Search, Edit, Trash2, FolderTree, Calendar, Loader2, ChevronDown, ChevronRight, Package } from "lucide-react";
@@ -60,6 +62,8 @@ export function CategoryTable({
   loading = false,
 }: CategoryTableProps) {
   const [searchInput, setSearchInput] = useState("");
+  const { data: session } = useSession();
+  const canManage = hasPermission(session, "MANAGE_CATEGORIES");
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
 
   const handleSearch = (e: React.FormEvent) => {
@@ -255,7 +259,7 @@ export function CategoryTable({
                           </td>
                           <td className="p-4">
                             <div className="flex items-center justify-end gap-2">
-                              <button
+                              {canManage && (<><button
                                 onClick={() => onEdit(category)}
                                 className="p-2 rounded-lg hover:bg-white/10 transition-colors group"
                                 aria-label="Edit"
@@ -270,7 +274,7 @@ export function CategoryTable({
                                 title="Hapus"
                               >
                                 <Trash2 className="w-4 h-4 text-red-300 group-hover:scale-110 transition-transform" />
-                              </button>
+                              </button></>)}
                             </div>
                           </td>
                         </tr>
@@ -358,7 +362,7 @@ export function CategoryTable({
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <button
+                        {canManage && (<><button
                           onClick={() => onEdit(category)}
                           className="p-2 rounded-lg hover:bg-white/10 transition-colors"
                         >
@@ -369,7 +373,7 @@ export function CategoryTable({
                           className="p-2 rounded-lg hover:bg-red-500/10 transition-colors"
                         >
                           <Trash2 className="w-4 h-4 text-red-300" />
-                        </button>
+                        </button></>)}
                       </div>
                     </div>
 

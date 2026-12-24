@@ -1,4 +1,6 @@
 "use client";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 
 import { useState, useEffect } from "react";
 import { Plus, Package } from "lucide-react";
@@ -21,6 +23,8 @@ interface Unit {
 
 export default function UnitsPage() {
   const [units, setUnits] = useState<Unit[]>([]);
+  const { data: session } = useSession();
+  const canManage = hasPermission(session, "MANAGE_UNITS");
   const [pagination, setPagination] = useState({
     total: 0,
     page: 1,
@@ -169,6 +173,7 @@ export default function UnitsPage() {
                 </span>
               </div>
             </div>
+            {canManage && (
             <div className="relative group">
               <button
                 onClick={handleAddNew}
@@ -178,6 +183,7 @@ export default function UnitsPage() {
                 <span>Tambah Satuan</span>
               </button>
             </div>
+            )}
           </div>
         </div>
 

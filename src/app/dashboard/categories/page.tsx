@@ -1,4 +1,6 @@
 "use client";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 
 import { useState, useEffect } from "react";
 import { Plus, FolderTree, Folder, Package } from "lucide-react";
@@ -35,6 +37,8 @@ interface Category {
 
 export default function CategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
+  const { data: session } = useSession();
+  const canManage = hasPermission(session, "MANAGE_CATEGORIES");
   const [pagination, setPagination] = useState({
     total: 0,
     page: 1,
@@ -381,7 +385,8 @@ export default function CategoriesPage() {
         />
       )}
 
-      {/* Floating Action Buttons */}
+      {/* Floating Action Buttons — MANAGE_CATEGORIES (ADMIN+) */}
+      {canManage && (
       <div className="fixed bottom-6 right-6 flex flex-col gap-3 z-40">
         {/* FAB - Sub-Kategori */}
         <button
@@ -412,6 +417,7 @@ export default function CategoriesPage() {
           </span>
         </button>
       </div>
+      )}
     </div>
   );
 }

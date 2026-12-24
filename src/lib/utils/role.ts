@@ -10,6 +10,13 @@ export const ROLE_HIERARCHY: Record<Role, number> = {
 export const PERMISSIONS = {
   // Dashboard
   VIEW_DASHBOARD: ["SUPER_ADMIN", "ADMIN"] as Role[],
+  // Ringkasan dashboard web (total penjualan/produk/customer/piutang,
+  // grafik, stok rendah, piutang jatuh tempo): KASIR boleh — tidak ada
+  // angka modal/keuntungan di dalamnya, dan kasir memang diarahkan ke
+  // /dashboard sesudah login. Dulu memakai VIEW_DASHBOARD (ADMIN+)
+  // sehingga dashboard kasir selalu error "Gagal memuat ringkasan".
+  // Dashboard mobile tetap VIEW_DASHBOARD (ADMIN+).
+  VIEW_DASHBOARD_STATS: ["SUPER_ADMIN", "ADMIN", "KASIR"] as Role[],
   VIEW_FULL_STATS: ["SUPER_ADMIN", "ADMIN"] as Role[],
 
   // POS

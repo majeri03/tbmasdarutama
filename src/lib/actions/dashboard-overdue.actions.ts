@@ -17,7 +17,7 @@ export async function getOverdueDebtsWidget() {
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
-    requirePermission(session, "VIEW_DASHBOARD");
+    requirePermission(session, "VIEW_DASHBOARD_STATS");
 
     const now = new Date();
     const where = {
