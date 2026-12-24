@@ -1,5 +1,6 @@
 "use server";
 
+import { DebtStatus } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { requirePermission } from "../utils/role";
@@ -21,7 +22,9 @@ export async function getOverdueDebtsWidget() {
 
     const now = new Date();
     const where = {
-      status: { in: ["UNPAID", "PARTIAL", "OVERDUE"] as const },
+      status: {
+        in: [DebtStatus.UNPAID, DebtStatus.PARTIAL, DebtStatus.OVERDUE],
+      },
       remainingDebt: { gt: 0 },
       dueDate: { lt: now },
     };
