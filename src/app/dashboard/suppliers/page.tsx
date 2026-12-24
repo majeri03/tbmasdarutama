@@ -1,4 +1,6 @@
 "use client";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 
 import { useState, useEffect } from "react";
 import { Plus, Truck, CheckCircle, XCircle, Package, ShoppingCart } from "lucide-react";
@@ -29,6 +31,8 @@ interface Supplier {
 
 export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const { data: session } = useSession();
+  const canCreateSupplier = hasPermission(session, "CREATE_SUPPLIER");
   const [pagination, setPagination] = useState({
     total: 0,
     page: 1,
@@ -198,12 +202,14 @@ export default function SuppliersPage() {
                 </span>
               </div>
             </div>
+            {canCreateSupplier && (
             <div className="relative group">
               <button onClick={handleAdd} className="relative btn-primary">
                 <Plus className="w-5 h-5" />
                 <span>Tambah Supplier</span>
               </button>
             </div>
+            )}
           </div>
         </div>
 

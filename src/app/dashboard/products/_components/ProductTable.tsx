@@ -7,6 +7,8 @@ import { ProductUnitDisplay } from "./ProductUnitDisplay";
 import { ProductImageDisplay } from "./ProductImageDisplay";
 import { DeleteProductDialog } from "./DeleteProductDialog";
 import { toggleProductStatus, getDeletedProducts, restoreProduct } from "@/lib/actions/product.actions";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 
 interface Category {
   id: string;
@@ -108,6 +110,11 @@ export function ProductTable({
   onSuccess,
   onError,
 }: ProductTableProps) {
+  const { data: session } = useSession();
+  // Edit/nonaktifkan produk = EDIT_PRODUCT, hapus/pulihkan =
+  // DELETE_PRODUCT (keduanya ADMIN+ di server); KASIR hanya melihat.
+  const canEditProduct = hasPermission(session, "EDIT_PRODUCT");
+  const canDeleteProduct = hasPermission(session, "DELETE_PRODUCT");
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("");
@@ -336,6 +343,7 @@ export function ProductTable({
 
           {/* Item 66: tombol untuk melihat produk yang sudah dihapus
               (soft-delete) supaya bisa direstore. */}
+          {canDeleteProduct && (
           <button
             onClick={() => handleToggleDeleted(!showDeleted)}
             className={`btn-secondary relative ${showDeleted ? "ring-2 ring-amber-500" : ""}`}
@@ -345,6 +353,7 @@ export function ProductTable({
             <Undo2 className="w-4 h-4" />
             <span>Produk Dihapus</span>
           </button>
+          )}
         </div>
 
         {/* Advanced Filters */}
@@ -655,6 +664,11 @@ export function ProductTable({
                           <Trash2 className="w-3 h-3" />
                           <span>Dihapus</span>
                         </span>
+                      ) : !canEditProduct ? (
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] rounded-lg text-xs font-semibold ${product.isActive ? "bg-green-500/15 text-green-300" : "bg-white/10 text-stone-300"}`}>
+                          <Power className="w-3 h-3" />
+                          <span>{product.isActive ? "Aktif" : "Nonaktif"}</span>
+                        </span>
                       ) : (
                         <button
                           onClick={() => handleToggleStatus(product)}
@@ -688,6 +702,7 @@ export function ProductTable({
                     <td className="px-4 py-4">
                       {showDeleted ? (
                         <div className="flex items-center justify-center gap-1">
+                          {canDeleteProduct && (
                           <button
                             onClick={() => handleRestore(product)}
                             disabled={restoringId === product.id}
@@ -698,6 +713,7 @@ export function ProductTable({
                             <RotateCcw className="w-4 h-4" />
                             <span>{restoringId === product.id ? "Memulihkan..." : "Pulihkan"}</span>
                           </button>
+                          )}
                         </div>
                       ) : (
                         <div className="flex items-center justify-center gap-1">
@@ -709,6 +725,7 @@ export function ProductTable({
                           >
                             <Eye className="w-4 h-4 text-stone-400 group-hover:scale-110 transition-transform" />
                           </button>
+                          {canEditProduct && (
                           <button
                             onClick={() => onEdit(product)}
                             className="p-2 rounded-lg hover:bg-white/10 transition-colors group"
@@ -717,6 +734,8 @@ export function ProductTable({
                           >
                             <Edit2 className="w-4 h-4 text-stone-400 group-hover:scale-110 transition-transform" />
                           </button>
+                          )}
+                          {canDeleteProduct && (
                           <button
                             onClick={() => setDeleteProduct(product)}
                             disabled={
@@ -743,6 +762,7 @@ export function ProductTable({
                                 }`}
                             />
                           </button>
+                          )}
                         </div>
                       )}
                     </td>

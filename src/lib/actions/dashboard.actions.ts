@@ -17,7 +17,7 @@ export async function getDashboardStats() {
     if (!session?.user) {
       return { success: false, error: "Unauthorized" };
     }
-    requirePermission(session, "VIEW_DASHBOARD");
+    requirePermission(session, "VIEW_DASHBOARD_STATS");
     const now = new Date();
     // Definisi angka yang sama dengan laporan (lihat
     // pure/report-dashboard-definitions.ts): omzet hanya COMPLETED,

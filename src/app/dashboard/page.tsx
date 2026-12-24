@@ -17,6 +17,7 @@ import {
 import { getDashboardStats } from "@/lib/actions/dashboard.actions";
 import { getOverdueDebtsWidget } from "@/lib/actions/dashboard-overdue.actions";
 import Link from "next/link";
+import { hasPermission, type Permission } from "@/lib/utils/role";
 
 // Badge pertumbuhan yang jujur:
 // - growth null = tidak terdefinisi (bulan lalu 0, bulan ini > 0) -> "—"
@@ -426,12 +427,14 @@ export default async function DashboardPage() {
             <h2 className="text-lg font-bold text-stone-100">Quick Actions</h2>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[
-              { icon: ShoppingCart, label: 'Buat Transaksi', href: '/dashboard/pos' },
-              { icon: Package, label: 'Tambah Produk', href: '/dashboard/products' },
-              { icon: Users, label: 'Data Customer', href: '/dashboard/customers' },
-              { icon: BarChart3, label: 'Laporan', href: '/dashboard/reports' },
-            ].map((action, i) => (
+            {([
+              { icon: ShoppingCart, label: 'Buat Transaksi', href: '/dashboard/pos', permission: 'ACCESS_POS' },
+              { icon: Package, label: 'Tambah Produk', href: '/dashboard/products', permission: 'CREATE_PRODUCT' },
+              { icon: Users, label: 'Data Customer', href: '/dashboard/customers', permission: 'VIEW_CUSTOMERS' },
+              { icon: BarChart3, label: 'Laporan', href: '/dashboard/reports', permission: 'VIEW_REPORTS' },
+            ] as { icon: typeof ShoppingCart; label: string; href: string; permission: Permission }[])
+              .filter((action) => hasPermission(session, action.permission))
+              .map((action, i) => (
               <Link
                 key={i}
                 href={action.href}

@@ -1,4 +1,6 @@
 "use client";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 
 import { Plus, Edit, Trash2, Package, Folder } from "lucide-react";
 
@@ -29,6 +31,8 @@ export function SubCategoryList({
   onEditSubCategory,
   onDeleteSubCategory,
 }: SubCategoryListProps) {
+  const { data: session } = useSession();
+  const canManage = hasPermission(session, "MANAGE_CATEGORIES");
   return (
     <div className="space-y-3">
       {/* Header */}
@@ -39,13 +43,13 @@ export function SubCategoryList({
             Sub-Kategori ({subCategories.length})
           </h4>
         </div>
-        <button
+        {canManage && (<button
           onClick={() => onAddSubCategory(categoryId)}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all hover:scale-105 bg-red-900 text-white hover:bg-red-800"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Tambah</span>
-        </button>
+        </button>)}
       </div>
 
       {/* List */}
@@ -55,12 +59,12 @@ export function SubCategoryList({
           <p className="text-sm text-stone-400">
             Belum ada sub-kategori di <span className="font-semibold">{categoryName}</span>
           </p>
-          <button
+          {canManage && (<button
             onClick={() => onAddSubCategory(categoryId)}
             className="mt-3 text-xs text-stone-400 hover:text-stone-200 font-semibold"
           >
             + Tambah Sub-Kategori
-          </button>
+          </button>)}
         </div>
       ) : (
         <div className="space-y-2">
@@ -99,7 +103,7 @@ export function SubCategoryList({
                     <Package className="w-3 h-3" />
                     <span>{subCategory._count.products}</span>
                   </span>
-                  <button
+                  {canManage && (<><button
                     onClick={() => onEditSubCategory(subCategory)}
                     className="p-1.5 rounded-lg hover:bg-white/10 transition-colors opacity-0 group-hover:opacity-100"
                     aria-label="Edit"
@@ -114,7 +118,7 @@ export function SubCategoryList({
                     title="Hapus"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-red-300" />
-                  </button>
+                  </button></>)}
                 </div>
               </div>
             </div>

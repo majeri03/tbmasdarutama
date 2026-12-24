@@ -9,6 +9,8 @@ import { ProductTable } from "./ProductTable";
 import { ProductFormModal } from "./ProductFormModal";
 import { ProductViewModal } from "./ProductViewModal";
 import { Toast } from "@/components/ui/toast";
+import { useSession } from "next-auth/react";
+import { hasPermission } from "@/lib/utils/role";
 
 interface Category {
   id: string;
@@ -106,6 +108,9 @@ export function ProductsClient({
   suppliers,
   units,
 }: ProductsClientProps) {
+  const { data: session } = useSession();
+  // Tambah/import produk = CREATE_PRODUCT (ADMIN+ di server).
+  const canCreateProduct = hasPermission(session, "CREATE_PRODUCT");
   const router = useRouter();
   const [modalMode, setModalMode] = useState<ModalMode>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -216,6 +221,7 @@ export function ProductsClient({
             Kelola semua produk, stok, dan harga
           </p>
         </div>
+        {canCreateProduct && (
         <div className="flex items-center gap-2">
           <Link href="/dashboard/products/bulk-import" className="btn-secondary">
             <Upload className="w-5 h-5" />
@@ -226,6 +232,7 @@ export function ProductsClient({
             <span>Tambah Produk</span>
           </button>
         </div>
+        )}
       </div>
 
       {/* Stats */}
